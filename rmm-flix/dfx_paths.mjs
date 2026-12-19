@@ -101,9 +101,10 @@ export function loadConfig() {
     gatewayUrl,
     tmdbReadToken: String(c.tmdbReadToken || "").trim() || envDir("DFX_TMDB_READ_TOKEN"),
     tmdbApiKey: String(c.tmdbApiKey || "").trim() || envDir("DFX_TMDB_API_KEY"),
+    tmdbEnabled: c.tmdbEnabled === true,
     // "folder" (default): the picture inside the media folder is the card art; TMDB only when a folder has none.
     // "tmdb": TMDB poster first, the folder picture as the fallback (the original behaviour).
-    posterSource: String(c.posterSource || "").trim().toLowerCase() === "tmdb" ? "tmdb" : "folder",
+    posterSource: "folder",
     serverHosts: [], // Never trust an old config to authorize hosts outside 172.16.50.x.
   };
 }

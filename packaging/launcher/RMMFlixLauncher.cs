@@ -351,7 +351,7 @@ namespace RMMFlix
         readonly TextBox token, apiKey;
         readonly Label status, tmdbState;
         readonly Button testBtn, saveBtn, aboutBtn, cancelBtn;
-        readonly CheckBox advToggle;
+        readonly CheckBox advToggle, tmdbSwitch;
         readonly ComboBox audioBox, subBox;
         readonly CheckBox rememberBox;
         readonly List<Control> pb = new List<Control>();
@@ -405,6 +405,17 @@ namespace RMMFlix
             y += 34;
             pbH = y - pbTop;
             foreach (Control c in pb) c.Visible = !firstRun;
+
+            tmdbSwitch = new CheckBox();
+            tmdbSwitch.Text = "Enable optional TMDB details and backdrops (off by default)";
+            tmdbSwitch.ForeColor = Fg;
+            tmdbSwitch.AutoSize = true;
+            tmdbSwitch.Location = new Point(x, y);
+            object enabled;
+            tmdbSwitch.Checked = cfg.TryGetValue("tmdbEnabled", out enabled) && enabled is bool && (bool)enabled;
+            tmdbSwitch.Visible = !firstRun;
+            Controls.Add(tmdbSwitch);
+            y += 32;
 
             // Advanced (collapsed): replace the TMDB credentials. Fields hold only the user's own credentials,
             // masked; the built-in credentials are never shown.
@@ -484,7 +495,7 @@ namespace RMMFlix
             float f = token.Width / 532f;
             foreach (Control c in adv) c.Visible = open;
             // first run has no Playback section and no Advanced row
-            int yy = open ? advBottom : (firstRun ? advTop - 30 - pbH : advTop);
+            int yy = open ? advBottom : (firstRun ? advTop - 30 - pbH - 32 : advTop);
             status.Top = (int)Math.Round(yy * f);
             yy += 74;
             foreach (Button b in new[] { testBtn, aboutBtn, cancelBtn, saveBtn }) b.Top = (int)Math.Round(yy * f);
@@ -587,7 +598,7 @@ namespace RMMFlix
             status.Text = "Testing...";
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string msg = Tester.Gateway(url) + (firstRun ? "" : Environment.NewLine + Tester.Tmdb(tok, key).Replace("TMDB:", "TMDB (" + src + "):"));
+                string msg = Tester.Gateway(url) + ((firstRun || !tmdbSwitch.Checked) ? "" : Environment.NewLine + Tester.Tmdb(tok, key).Replace("TMDB:", "TMDB (" + src + "):"));
                 try { BeginInvoke((MethodInvoker)delegate { status.Text = msg; testBtn.Enabled = saveBtn.Enabled = true; }); } catch { }
             });
         }
@@ -595,6 +606,7 @@ namespace RMMFlix
         void DoSave()
         {
             cfg["gatewayUrl"] = GatewayPolicy.Url;
+            cfg["tmdbEnabled"] = tmdbSwitch.Checked;
             // Working credentials are never overwritten with empty values: an empty field keeps the saved value,
             // unless the user explicitly chose "Use the built-in credentials".
             string nt = token.Text.Trim(), nk = apiKey.Text.Trim();
@@ -1298,7 +1310,7 @@ namespace RMMFlix
             string confDir = Path.Combine(Paths.App, "config");
             string[] required = {
                 nodeExe,
-                Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "tmdb_worker.mjs"),
+                Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "scripts", "bridge.ps1"), Path.Combine(dfDir, "tmdb_worker.mjs"), Path.Combine(dfDir, "downloads.mjs"),
                 Path.Combine(confDir, "mpv.conf"), Path.Combine(confDir, "scripts", "uosc", "main.lua")
             };
             foreach (string f in required)
@@ -1312,7 +1324,7 @@ namespace RMMFlix
 
             try
             {
-                foreach (string d in new[] { Paths.Data, Paths.Cache, Paths.Logs, Path.Combine(Paths.Data, "watch_later"), Path.Combine(Paths.Data, "mpv_cache") })
+                foreach (string d in new[] { Paths.Data, Paths.Cache, Paths.Logs, Path.Combine(Paths.Data, "watch_later"), Path.Combine(Paths.Data, "mpv_cache"), Path.Combine(Paths.Data, "download-commands") })
                     Directory.CreateDirectory(d);
                 string probe = Path.Combine(Paths.Data, ".write-test");
                 File.WriteAllText(probe, "ok");
@@ -1358,7 +1370,7 @@ namespace RMMFlix
             SetEnv("DFX_TMDB_API_KEY", tKey.Length > 0 ? tKey : null);
             Log.Write("launcher.log", "tmdb credentials: " + tSrc);
 
-            foreach (string js in new[] { "indexer_tsv.mjs", "tmdb_worker.mjs", "home_builder.mjs" })
+            foreach (string js in new[] { "indexer_tsv.mjs", "tmdb_worker.mjs", "home_builder.mjs", "downloads.mjs" })
                 StartHelper(nodeExe, dfDir, js);
 
             StringBuilder args = new StringBuilder();
