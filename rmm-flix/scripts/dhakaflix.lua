@@ -251,7 +251,7 @@ local function save_bookmarks()
         name = "subprocess",
         playback_only = false,
         capture_stdout = true,
-        args = { "cmd.exe", "/c", "mkdir", BOOKMARK_DIR },
+        args = { "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script_dir .. "\\bridge.ps1", "mkdir", BOOKMARK_DIR },
     })
     local payload = utils.format_json({ version = 1, items = bookmarks })
     if not payload then return end
@@ -664,7 +664,7 @@ local function request_visible_posters(force)
             name = "subprocess",
             playback_only = false,
             capture_stdout = true,
-            args = { "cmd.exe", "/c", "mkdir", CACHE_DIR },
+            args = { "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script_dir .. "\\bridge.ps1", "mkdir", CACHE_DIR },
         })
         f = io.open(TMDB_REQ_PATH, "w")
     end
@@ -808,7 +808,7 @@ render_playback_bar = function()
         ass_rect(0, TB_H - 1, osd_w, TB_H, "&H2C2228&", "&H00&"),
         H.rrect(TB_BACK[1], TB_BACK[2], TB_BACK[3], TB_BACK[4], 9, hovering_back_btn and "&H3C2E36&" or "&H261C22&", "00"),
         H.f("{#an5#pos(%d,%d)#fs14#b1#bord0#shad0#c&HFFFFFF&}← Library", math.floor((TB_BACK[1] + TB_BACK[3]) / 2), mid),
-        H.f("{#an4#pos(%d,%d)#fs16#b1#bord0#shad0#c&H481DE1&}%s {#c&HF5F0F0&}Player", lx, mid, BRAND),
+        H.f("{#an4#pos(%d,%d)#fs16#b1#bord0#shad0#c&H1414E5&}%s {#c&HF5F0F0&}Player", lx, mid, BRAND),
         ass_rect(sx, 11, sx + 1, TB_H - 11, "&H4A3C44&", "&H00&"),
         H.f("{#an4#pos(%d,%d)#fs16#b1#bord0#shad0#c&HF2ECEE&}%s", tx, mid, (ass_escape(truncate(title, max_chars)))),
     }
@@ -906,12 +906,12 @@ render = function()
     local bm_btn_bg = sel_bookmarked and "&H3E2F1A&" or "&H2A2028&"
     local bm_btn_fg = sel_bookmarked and "&H44CCFF&" or "&HFFFFFF&"
     local bm_btn_label = sel_bookmarked and "★ Bookmarked" or "☆ Bookmark"
-    local bms_btn_bg = (view_mode == "bookmarks") and "&H481DE1&" or "&H2A2028&"
+    local bms_btn_bg = (view_mode == "bookmarks") and "&H1414E5&" or "&H2A2028&"
     local view_btn_label = grid_mode and "☰ List" or "▦ Grid"
 
     local lines = {
         ass_rect(0, 0, osd_w, osd_h, "&H120D0D&", "&H08&"),
-        string.format("{\\an7\\pos(%d,18)\\fs26\\b1\\c&H481DE1&\\bord0}%s {\\c&HF5F0F0&}Player", pad, BRAND),
+        string.format("{\\an7\\pos(%d,18)\\fs26\\b1\\c&H1414E5&\\bord0}%s {\\c&HF5F0F0&}Player", pad, BRAND),
         -- narrow windows: drop the status text rather than letting it run under the buttons
         (info_avail >= 150) and string.format("{\\an7\\pos(%d,24)\\fs13\\b0\\clip(%d,0,%d,60)}%s  {\\c&HA0A0B4&}|  %s", pad + 205, pad + 205, set_x1 - 12,
             search_state_badge, ass_escape(truncate(idx_info, info_max_chars))) or "",
@@ -964,7 +964,7 @@ render = function()
             ))
         end
     else
-        local search_border_color = search_focused and "&H481DE1&" or "&H342828&"
+        local search_border_color = search_focused and "&H1414E5&" or "&H342828&"
         local before_caret = search_query:sub(1, caret_pos)
         local after_caret = search_query:sub(caret_pos + 1)
         local caret_char = (search_focused and caret_visible) and "|" or " "
@@ -1025,7 +1025,7 @@ render = function()
             local meta = poster_cache[it.url]
 
             if is_sel then
-                table.insert(lines, ass_rect(cx - 2, cy - 2, cx + layout.card_w + 2, cy + layout.card_h + 2, "&H481DE1&", "&H00&"))
+                table.insert(lines, ass_rect(cx - 2, cy - 2, cx + layout.card_w + 2, cy + layout.card_h + 2, "&H1414E5&", "&H00&"))
                 table.insert(lines, ass_rect(cx, cy, cx + layout.card_w, cy + layout.card_h, "&H261A20&", "&H00&"))
             else
                 table.insert(lines, ass_rect(cx - 1, cy - 1, cx + layout.card_w + 1, cy + layout.card_h + 1,
@@ -1589,7 +1589,8 @@ H.WATCH = BOOKMARK_DIR .. '/history.json'
 H.DETAILS_URL = (WORKER_URL:gsub('/resolve$', '/details'))
 H.DETAILS_REQ = CACHE_DIR .. '/details_req.json'
 H.NL = string.char(10)
-H.ROW_ORDER = { 'uploaded', 'recent_movies', 'popular', 'c1080', 'c720', 'dual', '@continue', '@bookmarks', 'tv', 'anime' }
+H.ROW_ORDER = { '@continue', 'uploaded', 'recent_movies', 'tv', '@bookmarks' }
+H.THEME = { background = '&H141414&', panel = '&H1B1B1B&', red = '&H1414E5&', white = '&HFFFFFF&', muted = '&HAAAAAA&' }
 
 function H.f(fmt, ...) return string.format((fmt:gsub('#', '\\')), ...) end
 function H.in_rect(x, y, r) return r ~= nil and x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] end
@@ -2213,7 +2214,7 @@ function H.build_rows()
                 cards[#cards + 1] = { kind = 'resume', title = H.clean(w.title), pos = w.pos, dur = w.dur, item = it, poster = it }
             end
         elseif id == '@bookmarks' then
-            title = 'My Bookmarks'
+            title = 'My List'
             for _, b in ipairs(bookmarks) do
                 cards[#cards + 1] = { kind = 'bookmark', title = H.clean(b.title), item = b, poster = b }
             end
@@ -2233,7 +2234,7 @@ function H.build_rows()
         H.featured_title = H.row_title(src) or 'Featured'
         for _, it in ipairs(src.items or {}) do
             local c = H.card(it)
-            if c and #H.featured < 6 then H.featured[#H.featured + 1] = c end
+            if c and #H.featured < 5 then H.featured[#H.featured + 1] = c end
         end
     end
     if H.feat_idx > #H.featured then H.feat_idx = 1 end
@@ -2513,7 +2514,7 @@ function H.tile(o, x, y, w, h, label, loading, kind)
     local cxm = x + math.floor(w / 2)
     o[#o + 1] = ass_rect(x, y, x + w, y + h, '&H221A22&', '&H00&')
     o[#o + 1] = ass_rect(x, y + math.floor(h * 0.62), x + w, y + h, '&H1A1419&', '&H00&')
-    o[#o + 1] = ass_rect(x, y + h - 3, x + w, y + h, '&H481DE1&', loading and '&HA0&' or '&H20&')
+    o[#o + 1] = ass_rect(x, y + h - 3, x + w, y + h, '&H1414E5&', loading and '&HA0&' or '&H20&')
     local fs = (w >= 120) and 14 or 12
     local cpl = math.max(6, math.floor((w - 12) / (fs * 0.56)))
     local tl = H.wrap(label or '', cpl, 3)
@@ -2543,7 +2544,7 @@ function H.draw_featured(L, y, o, used, want_d, ov, pr)
     if not c then return ov end
     local x1, y1, x2, y2 = L.pad, y, L.w - L.pad, y + L.fh
     local sel = (H.row == 0)
-    o[#o + 1] = ass_rect(x1 - 2, y1 - 2, x2 + 2, y2 + 2, sel and '&H481DE1&' or '&H2C2228&', '&H00&')
+    o[#o + 1] = ass_rect(x1 - 2, y1 - 2, x2 + 2, y2 + 2, sel and '&H1414E5&' or '&H2C2228&', '&H00&')
     o[#o + 1] = ass_rect(x1, y1, x2, y2, '&H1C1419&', '&H00&')
     local px, py = x1 + 20, y1 + 14
     local tx = px + L.fpw + 30
@@ -2577,7 +2578,7 @@ function H.draw_featured(L, y, o, used, want_d, ov, pr)
     local tend = has_bd and (bx1 + math.floor(bw * 0.12)) or (x2 - 24)
     local tw = tend - tx
     -- eyebrow + pager
-    o[#o + 1] = ass_rect(tx, y1 + 19, tx + 4, y1 + 33, '&H481DE1&', '&H00&')
+    o[#o + 1] = ass_rect(tx, y1 + 19, tx + 4, y1 + 33, '&H1414E5&', '&H00&')
     o[#o + 1] = H.txt(tx + 12, y1 + 18, 13, '&H6A5AF2&', ass_escape(truncate((H.featured_title or 'Featured'):upper(), math.max(12, math.floor((tw - 110) / 8)))), true)
     if #H.featured > 1 then
         o[#o + 1] = H.txt(tend, y1 + 16, 15, '&HC8C8D8&', string.format('‹   %d / %d   ›', H.feat_idx, #H.featured), true, nil, 9)
@@ -2616,11 +2617,12 @@ function H.draw_featured(L, y, o, used, want_d, ov, pr)
     local bm = is_bookmarked(H.target(c))
     local btns
     if tw >= 470 then
-        btns = { { 'play', (c.kind == 'series') and '▶  Open  [Enter]' or '▶  Play  [Enter]', 156, '&H481DE1&' },
-            { 'details', 'ⓘ  Details  [i]', 138, '&H2E242C&' },
-            { 'bookmark', bm and '★  Bookmarked' or '☆  Bookmark  [b]', 156, '&H2E242C&' } }
+        btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 105, H.THEME.red },
+            { 'details', 'ⓘ  Info', 92, '&H2E242C&' },
+            { 'bookmark', bm and '★  My List' or '+ My List', 102, '&H2E242C&' },
+            { 'download', 'Download', 99, '&H2E242C&' }, { 'copy', 'Copy link', 99, '&H2E242C&' } }
     else
-        btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 104, '&H481DE1&' },
+        btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 104, '&H1414E5&' },
             { 'details', 'ⓘ  Info', 86, '&H2E242C&' }, { 'bookmark', bm and '★' or '☆', 40, '&H2E242C&' } }
     end
     local bx = tx
@@ -2645,11 +2647,11 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
     H.hscroll[r] = hs
     local sel_row = (H.row == r)
     -- row header: accent bar, title, NEW badge for the Trending row, position counter
-    o[#o + 1] = ass_rect(L.pad, y + 5, L.pad + 4, y + 25, sel_row and '&H481DE1&' or '&H4A3A44&', '&H00&')
+    o[#o + 1] = ass_rect(L.pad, y + 5, L.pad + 4, y + 25, sel_row and '&H1414E5&' or '&H4A3A44&', '&H00&')
     o[#o + 1] = H.txt(L.pad + 14, y + 2, 21, sel_row and '&HFFFFFF&' or '&HDCD6E0&', ass_escape(row.title), true)
     local nx = L.pad + 28 + math.floor(#row.title * 10.6)
     if row.id == 'uploaded' then
-        o[#o + 1] = ass_rect(nx, y + 7, nx + 42, y + 24, '&H481DE1&', '&H00&')
+        o[#o + 1] = ass_rect(nx, y + 7, nx + 42, y + 24, '&H1414E5&', '&H00&')
         o[#o + 1] = H.txt(nx + 21, y + 16, 11, '&HFFFFFF&', 'NEW', true, nil, 5)
         nx = nx + 54
     end
@@ -2674,16 +2676,20 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         local hov = (not sel) and H.hover_draw == (r .. ':' .. i)
         local py = sel and (cy - 6) or cy -- selected card lifts slightly
         if sel then
-            o[#o + 1] = ass_rect(x - 9, py - 9, x + L.pw + 9, py + L.ph + 9, '&H481DE1&', '&HD0&')
-            o[#o + 1] = ass_rect(x - 3, py - 3, x + L.pw + 3, py + L.ph + 3, '&H481DE1&', '&H00&')
+            o[#o + 1] = ass_rect(x - 9, py - 9, x + L.pw + 9, py + L.ph + 9, '&H1414E5&', '&HD0&')
+            o[#o + 1] = ass_rect(x - 3, py - 3, x + L.pw + 3, py + L.ph + 3, '&H1414E5&', '&H00&')
         elseif hov then
             o[#o + 1] = ass_rect(x - 2, py - 2, x + L.pw + 2, py + L.ph + 2, '&HC8C0C6&', '&H50&')
         end
-        ov = H.poster(o, used, ov, c.poster, x, py, L.pw, L.ph, pr, c.title)
+        local zoom = (hov or sel) and 1.08 or 1
+        local zw, zh = math.floor(L.pw * zoom), math.floor(L.ph * zoom)
+        local zx, zy = x - math.floor((zw - L.pw) / 2), py - math.floor((zh - L.ph) / 2)
+        if hov or sel then o[#o + 1] = H.rrect(zx - 6, zy - 6, zx + zw + 6, zy + zh + 6, 9, '&H000000&', '70') end
+        ov = H.poster(o, used, ov, c.poster, zx, zy, zw, zh, pr, c.title)
         if c.kind == 'resume' and tonumber(c.dur) and c.dur > 0 then
             local f = math.max(0, math.min(1, (c.pos or 0) / c.dur))
             o[#o + 1] = ass_rect(x, py + L.ph + 1, x + L.pw, py + L.ph + 5, '&H3A3038&', '&H00&')
-            o[#o + 1] = ass_rect(x, py + L.ph + 1, x + math.max(2, math.floor(L.pw * f)), py + L.ph + 5, '&H481DE1&', '&H00&')
+            o[#o + 1] = ass_rect(x, py + L.ph + 1, x + math.max(2, math.floor(L.pw * f)), py + L.ph + 5, '&H1414E5&', '&H00&')
         end
         local d = H.details[c.poster.url]
         local ty = cy + L.ph + 9
@@ -2699,6 +2705,16 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         if lt ~= '' then o[#o + 1] = H.txt(x, my, 11, '&H9A94A6&', ass_escape(lt)) end
         if mr ~= '' then o[#o + 1] = H.txt(x + L.pw, my + 1, 10, '&H7EB4E8&', ass_escape(mr), true, nil, 9) end
         if H.card_dual(c) then H.dual_pill(o, x, my + 23, 10) end
+        if sel or hov then
+            local iy = py + L.ph - 30
+            o[#o + 1] = H.rrect(x + 4, iy - 4, x + L.pw - 4, iy + 29, 6, '&H141414&', '30')
+            local icons = { { '▶', 'play' }, { '+', 'bookmark' }, { '↓', 'download' }, { '⧉', 'copy' } }
+            for ii, icon in ipairs(icons) do
+                local ix = x + 8 + (ii - 1) * (L.pw - 16) / 4
+                o[#o + 1] = H.txt(ix + 9, iy + 3, 17, '&HFFFFFF&', icon[1], true, nil, 8)
+                H.hits[#H.hits + 1] = { ix, iy, ix + (L.pw - 16) / 4, iy + 27, act = icon[2], card = c, icon = true }
+            end
+        end
         H.phits[#H.phits + 1] = { x, cy - 6, x + L.pw, cy + L.ph + 72, r = r, i = i }
         want_d[#want_d + 1] = c.poster.url -- ratings for visible cards (worker caches per title)
     end
@@ -2719,13 +2735,23 @@ function H.render_home()
     H.pw, H.ph = L.pw, L.ph
     local pr = H.popup_rect(L)
     H.prect = pr
-    o[#o + 1] = ass_rect(0, 0, L.w, L.h, '&H120D0D&', '&H00&')
-    o[#o + 1] = H.f('{#an7#pos(%d,16)#fs26#b1#c&H481DE1&#bord0}%s {#c&HF5F0F0&}Player', L.pad, BRAND)
-    o[#o + 1] = H.txt(L.pad, 48, 11, '&H8A8A9E&', '↑↓←→ Browse  •  Enter Play  •  i Details  •  q Quality  •  b Bookmark  •  / Search  •  Bksp Back')
+    o[#o + 1] = ass_rect(0, 0, L.w, L.h, H.THEME.background, '&H00&')
+    o[#o + 1] = H.txt(L.pad, 15, 27, H.THEME.red, 'RMM Flix', true)
+    local nav = { { 'Home', 'home' }, { 'Movies', 'movies' }, { 'TV Series', 'tv' }, { 'My List', 'bookmarks' }, { 'Search', 'search' }, { 'Downloads', 'downloads' } }
+    local navx = L.w - L.pad
+    for ni = #nav, 1, -1 do
+        local entry = nav[ni]
+        local width = math.floor(#entry[1] * 9.5) + 20
+        navx = navx - width
+        o[#o + 1] = H.txt(navx + 8, 21, 14, '&HFFFFFF&', entry[1], true)
+        H.hits[#H.hits + 1] = { navx, 12, navx + width, 45, act = entry[2] }
+        navx = navx - 8
+    end
     if H.banner then
         o[#o + 1] = ass_rect(L.pad, 45, L.w - L.pad, 64, '&H120D0D&', '&H00&')
         o[#o + 1] = H.txt(L.pad, 47, 13, '&H44CCFF&', ass_escape(H.banner), true)
     end
+    -- The navigation above replaces the old gateway/settings/search button cluster.
     local gx2 = L.w - L.pad
     local gx1 = gx2 - 118
     local cx2 = gx1 - 8
@@ -2733,18 +2759,6 @@ function H.render_home()
     local bx2 = cx1 - 8
     local bx1 = bx2 - 150
     local sx1, sx2 = L.pad + 210, math.max(L.pad + 330, bx1 - 16)
-    o[#o + 1] = ass_rect(sx1, 12, sx2, 42, '&H2A2028&', '&H00&')
-    o[#o + 1] = H.txt(sx1 + 14, 18, 15, '&H9A9AAE&', 'Search movies, series, anime…   [/]')
-    o[#o + 1] = ass_rect(bx1, 12, bx2, 42, '&H2A2028&', '&H00&')
-    o[#o + 1] = H.txt(bx1 + 12, 19, 14, '&HFFFFFF&', string.format('★ Bookmarks (%d)', #bookmarks), true)
-    o[#o + 1] = ass_rect(gx1, 12, gx2, 42, '&H2A2028&', '&H00&')
-    o[#o + 1] = H.txt(gx1 + 14, 19, 14, '&HFFFFFF&', '▤ Gateway', true)
-    o[#o + 1] = ass_rect(cx1, 12, cx2, 42, '&H2A2028&', '&H00&')
-    o[#o + 1] = H.txt(cx1 + 14, 19, 14, '&HFFFFFF&', '⚙ Settings', true)
-    H.hits[#H.hits + 1] = { sx1, 12, sx2, 42, act = 'search' }
-    H.hits[#H.hits + 1] = { bx1, 12, bx2, 42, act = 'bookmarks' }
-    H.hits[#H.hits + 1] = { gx1, 12, gx2, 42, act = 'gateway' }
-    H.hits[#H.hits + 1] = { cx1, 12, cx2, 42, act = 'settings' }
     local y, ov = L.top, 0
     -- gateway or server unreachable (or none configured): Retry / Settings panel instead of the rows
     H.net_panel = (H.net_err ~= nil) or (not H.data and H.index_failed())
@@ -2758,7 +2772,7 @@ function H.render_home()
         local py1 = math.max(L.top + 20, math.floor(L.h * 0.3))
         o[#o + 1] = ass_rect(px1 - 1, py1 - 1, px1 + pw2 + 1, py1 + 171, '&H2C2228&', '&H00&')
         o[#o + 1] = ass_rect(px1, py1, px1 + pw2, py1 + 170, '&H1C1419&', '&H00&')
-        o[#o + 1] = ass_rect(px1, py1, px1 + pw2, py1 + 3, '&H481DE1&', '&H00&')
+        o[#o + 1] = ass_rect(px1, py1, px1 + pw2, py1 + 3, '&H1414E5&', '&H00&')
         local cxm = px1 + math.floor(pw2 / 2)
         o[#o + 1] = H.txt(cxm, py1 + 30, 22, '&HFFFFFF&', 'Preparing your ' .. APP_NAME .. ' home', true, nil, 8)
         o[#o + 1] = H.txt(cxm, py1 + 70, 14, '&HB8B0C0&', 'Reading the latest uploads from your media servers.', false, nil, 8)
@@ -2821,7 +2835,7 @@ function H.draw_popup(L, pr, o, used, want_d)
     -- soft shadow, thin purple frame, rounded panel
     o[#o + 1] = rr(x1 - 9, y1 - 5, x2 + 9, y2 + 13, 22, '&H000000&', 'DC')
     o[#o + 1] = rr(x1 - 4, y1 - 1, x2 + 4, y2 + 7, 18, '&H000000&', 'B4')
-    o[#o + 1] = rr(x1 - 2, y1 - 2, x2 + 2, y2 + 2, 16, '&HD65C7C&', '40')
+    o[#o + 1] = rr(x1 - 2, y1 - 2, x2 + 2, y2 + 2, 16, '&H1414E5&', '40')
     o[#o + 1] = rr(x1, y1, x2, y2, 14, '&H221618&', '00')
     local pu = c.poster and c.poster.url
     local d = pu and H.details[pu]
@@ -2966,8 +2980,8 @@ function H.draw_popup(L, pr, o, used, want_d)
     local tg = H.target(c)
     local bm = is_bookmarked(tg)
     local play_lbl = (c.kind == 'series' or (tg and tg.isDir)) and '▶  Open' or (c.kind == 'resume' and '▶  Resume' or '▶  Play')
-    local btns = { { 'pplay', play_lbl, 132, '&H481DE1&' }, { 'pbook', bm and '★  Bookmarked' or '☆  Bookmark', 150, LINE } }
-    if H.video_target(c) then
+    local btns = { { 'pplay', play_lbl, 132, '&H1414E5&' }, { 'pbook', bm and '★  Bookmarked' or '☆  Bookmark', 150, LINE } }
+    if H.video_target(c) or c.kind == 'series' or c.kind == 'movie' then
         btns[#btns + 1] = { 'pdownload', 'Download', 112, LINE }
         btns[#btns + 1] = { 'pcopy', 'Copy link', 112, LINE }
     end
@@ -2988,7 +3002,7 @@ function H.draw_popup(L, pr, o, used, want_d)
             for _, q in ipairs(qs) do
                 local on = (q == pick)
                 local qd = c.versions[q].dual == true
-                o[#o + 1] = rr(qx, by + 3, qx + qw, by + 29, 13, on and '&HD65C7C&' or '&H2E2630&', '00')
+                o[#o + 1] = rr(qx, by + 3, qx + qw, by + 29, 13, on and '&H1414E5&' or '&H2E2630&', '00')
                 o[#o + 1] = tx_(qx + qw / 2, by + 16, 13, on and '&HFFFFFF&' or (qd and '&H6CC8F5&' or '&HC8BEC6&'), q, true, 5)
                 if qd then o[#o + 1] = rr(qx + qw / 2 - 9, by + 25, qx + qw / 2 + 9, by + 27, 1, '&H4CB4F0&', '00') end
                 H.hits[#H.hits + 1] = { qx, by + 3, qx + qw, by + 29, act = 'pq', q = q, pop = true }
@@ -3112,8 +3126,8 @@ function H.mouse(pos)
         H.hover_draw = hk
         if active and (view_mode == 'home' or (view_mode == 'browse' and grid_mode)) then render() end
     end
-    -- library layout: hover only highlights; details open on a click or [i]
-    if view_mode == 'home' and H.lib_active then return end
+    -- Home hover reveals the action strip; details open on a click or [i].
+    if view_mode == 'home' then return end
     if not pos.hover or not pos.x then H.cancel_hover() H.schedule_close(0.3) return end
     local x, y = pos.x, pos.y
     if H.prect and H.in_rect(x, y, H.prect) then
@@ -3270,29 +3284,6 @@ function H.draw_net_panel(L, o)
     o[#o + 1] = ass_rect(rx1, by1, rx1 + bw, by1 + 42, '&H2718C9&', '&H00&')
     o[#o + 1] = H.txt(cxm, by1 + 10, 16, '&HFFFFFF&', H.net_busy and 'Checking...' or 'Retry  [R]', true, nil, 8)
     H.hits[#H.hits + 1] = { rx1, by1, rx1 + bw, by1 + 42, act = 'retry' }
-    do return end
-    local url = H.net_err or GATEWAY_URL
-    local pw2 = math.min(700, L.w - 2 * L.pad)
-    local px1 = math.floor((L.w - pw2) / 2)
-    local py1 = math.max(L.top + 20, math.floor(L.h * 0.26))
-    local cxm = px1 + math.floor(pw2 / 2)
-    o[#o + 1] = ass_rect(px1 - 1, py1 - 1, px1 + pw2 + 1, py1 + 231, '&H2C2228&', '&H00&')
-    o[#o + 1] = ass_rect(px1, py1, px1 + pw2, py1 + 230, '&H1C1419&', '&H00&')
-    o[#o + 1] = ass_rect(px1, py1, px1 + pw2, py1 + 3, '&H4A4AE8&', '&H00&')
-    local title = url == '' and 'No gateway configured' or (url == GATEWAY_URL and 'Can’t reach your gateway' or 'Can’t reach this server')
-    o[#o + 1] = H.txt(cxm, py1 + 28, 22, '&HFFFFFF&', title, true, nil, 8)
-    o[#o + 1] = H.txt(cxm, py1 + 68, 15, '&HE6DEE8&', url == '' and 'Enter your gateway address in Settings.' or ass_escape(truncate(url, 72)), false, nil, 8)
-    o[#o + 1] = H.txt(cxm, py1 + 96, 13, '&HB8B0C0&', 'Check that this PC is on the gateway’s network, or change the address in Settings.', false, nil, 8)
-    o[#o + 1] = H.txt(cxm, py1 + 118, 13, '&HB8B0C0&', 'Your settings, bookmarks and history are unchanged.', false, nil, 8)
-    if H.net_note then o[#o + 1] = H.txt(cxm, py1 + 142, 13, '&H44CCFF&', H.net_note, true, nil, 8) end
-    local bw, by1 = 190, py1 + 172
-    local rx1, sx1 = cxm - bw - 8, cxm + 8
-    o[#o + 1] = ass_rect(rx1, by1, rx1 + bw, by1 + 38, '&H481DE1&', '&H00&')
-    o[#o + 1] = H.txt(rx1 + math.floor(bw / 2), by1 + 9, 15, '&HFFFFFF&', H.net_busy and 'Checking…' or '↻ Retry   [Enter]', true, nil, 8)
-    o[#o + 1] = ass_rect(sx1, by1, sx1 + bw, by1 + 38, '&H2A2028&', '&H00&')
-    o[#o + 1] = H.txt(sx1 + math.floor(bw / 2), by1 + 9, 15, '&HFFFFFF&', '⚙ Settings   [S]', true, nil, 8)
-    H.hits[#H.hits + 1] = { rx1, by1, rx1 + bw, by1 + 38, act = 'retry' }
-    H.hits[#H.hits + 1] = { sx1, by1, sx1 + bw, by1 + 38, act = 'settings' }
 end
 
 function H.play(it, start, disp)
@@ -3327,41 +3318,239 @@ end
 -- it is never interpolated into a shell command.
 function H.video_target(c)
     local t = c and H.target(c)
-    return (t and t.isMedia and type(t.url) == 'string' and t.url ~= '') and t or nil
+    return (t and (t.isMedia or t.isSub) and type(t.url) == 'string' and t.url ~= '') and t or nil
 end
-function H.copy_link(c)
-    local t = H.video_target(c)
-    if not t then H.flash('Copy link is available for videos only') return end
+H.DOWNLOAD_STATE = BOOKMARK_DIR .. '/downloads.json'
+H.DOWNLOAD_COMMANDS = BOOKMARK_DIR .. '/download-commands'
+H.download_folder = (os.getenv('USERPROFILE') or BOOKMARK_DIR) .. '\\Downloads\\RMM Flix'
+H.action_ov = mp.create_osd_overlay('ass-events')
+H.toast_ov = mp.create_osd_overlay('ass-events')
+H.action = nil
+H.action_hits = {}
+H.command_seq = 0
+function H.send_download_command(command)
+    H.command_seq = H.command_seq + 1
+    local name = string.format('/cmd-%d-%d.json', os.time(), H.command_seq)
+    local temp, final = H.DOWNLOAD_COMMANDS .. name .. '.tmp', H.DOWNLOAD_COMMANDS .. name
+    if not H.write_json(temp, command) then H.flash('Download helper is not ready') return false end
+    if not os.rename(temp, final) then os.remove(temp) H.flash('Could not queue download') return false end
+    return true
+end
+function H.action_close()
+    H.action = nil
+    H.action_hits = {}
+    H.action_ov:remove()
+end
+function H.action_button(o, x, y, w, label, command, color)
+    o[#o + 1] = H.rrect(x, y, x + w, y + 34, 7, color or '&H383838&', '00')
+    o[#o + 1] = H.txt(x + w / 2, y + 8, 14, '&HFFFFFF&', ass_escape(label), true, nil, 8)
+    H.action_hits[#H.action_hits + 1] = { x, y, x + w, y + 34, command = command }
+end
+function H.direct_url(url)
+    local origin, tail = tostring(url or ''):match('^(https?://[^/]+)(/.*)$')
+    if not origin then return tostring(url or '') end
+    return origin .. (tail:gsub('([^A-Za-z0-9%-%._~/%(%)%%])', function(char)
+        return string.format('%%%02X', char:byte())
+    end))
+end
+function H.action_draw()
+    if not H.action then H.action_ov:remove() return end
+    local a, w, h = H.action, get_osd_size()
+    local sw, sh = w, h
+    local pw = math.min(680, sw - 40)
+    local x, y = math.floor((sw - pw) / 2), math.floor((sh - 460) / 2)
+    local o = { ass_rect(0, 0, sw, sh, '&H000000&', '&H60&'), H.rrect(x, y, x + pw, y + 460, 14, '&H1B1B1B&', '00') }
+    H.action_hits = {}
+    o[#o + 1] = H.txt(x + 24, y + 23, 24, '&HFFFFFF&', a.kind == 'downloads' and 'Downloads' or (a.kind == 'copy' and 'Copy link' or 'Download'), true)
+    H.action_button(o, x + pw - 62, y + 20, 38, 'X', 'close')
+    if a.kind == 'downloads' then
+        local state = H.read_json(H.DOWNLOAD_STATE) or {}
+        local jobs = state.jobs or {}
+        if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
+        for i = 1 + ((a.page or 0) * 5), math.min(#jobs, 5 + ((a.page or 0) * 5)) do
+            local j, yy = jobs[i], y + 74 + ((i - 1) % 5) * 72
+            local pct = j.size and j.size > 0 and math.floor(100 * (j.bytes or 0) / j.size) or 0
+            o[#o + 1] = H.txt(x + 24, yy, 15, '&HFFFFFF&', ass_escape(truncate(j.name or 'Video', 48)), true)
+            o[#o + 1] = H.txt(x + 24, yy + 23, 12, '&HAAAAAA&', ass_escape((j.status or 'queued') .. '  ' .. pct .. '%  ' .. math.floor((j.speed or 0) / 1024) .. ' KB/s' .. (j.eta and ('  ETA ' .. j.eta .. 's') or '')))
+            o[#o + 1] = H.rrect(x + 24, yy + 43, x + pw - 175, yy + 48, 2, '&H555555&', '00')
+            if pct > 0 then o[#o + 1] = H.rrect(x + 24, yy + 43, x + 24 + (pw - 199) * math.min(pct, 100) / 100, yy + 48, 2, '&H1414E5&', '00') end
+            local cmd = j.status == 'completed' and 'open:' .. j.id or (j.status == 'paused' or j.status == 'failed') and 'resume:' .. j.id or 'pause:' .. j.id
+            H.action_button(o, x + pw - 143, yy + 6, 116, j.status == 'completed' and 'Open folder' or (cmd:match('^resume') and 'Resume' or 'Pause'), cmd)
+            if j.status == 'completed' then H.action_button(o, x + pw - 143, yy + 40, 116, 'Play', 'play:' .. j.id)
+            elseif j.status ~= 'cancelled' then H.action_button(o, x + pw - 143, yy + 40, 116, 'Cancel', 'cancel:' .. j.id) end
+        end
+        if #jobs > 5 then
+            H.action_button(o, x + 24, y + 425, 64, '<', 'prev')
+            o[#o + 1] = H.txt(x + 100, y + 433, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#jobs / 5)))
+            H.action_button(o, x + 155, y + 425, 64, '>', 'next')
+        end
+    else
+        local files = a.files or {}
+        o[#o + 1] = H.txt(x + 24, y + 65, 13, '&HAAAAAA&', a.loading and 'Reading folder files...' or 'Select a direct file link')
+        if not a.loading and #files == 0 then o[#o + 1] = H.txt(x + 24, y + 100, 15, '&HAAAAAA&', 'No video or subtitle files found in this folder') end
+        for i = 1 + ((a.page or 0) * 5), math.min(#files, 5 + ((a.page or 0) * 5)) do
+            local item, yy = files[i], y + 92 + ((i - 1) % 5) * 49
+            o[#o + 1] = H.txt(x + 30, yy, 14, '&HFFFFFF&', ass_escape(truncate(item.title or item.url, 61)))
+            local size = a.sizes and a.sizes[item.url]
+            if size then o[#o + 1] = H.txt(x + pw - 35, yy + 19, 11, '&HAAAAAA&', string.format('%.1f MB', size / 1048576), false, nil, 9) end
+            H.action_hits[#H.action_hits + 1] = { x + 20, yy - 4, x + pw - 20, yy + 32, command = 'select:' .. i }
+            o[#o + 1] = H.rrect(x + 24, yy + 34, x + pw - 24, yy + 35, 1, '&H383838&', '00')
+        end
+        if #files > 5 then
+            H.action_button(o, x + 24, y + 306, 64, '<', 'prev')
+            o[#o + 1] = H.txt(x + 100, y + 315, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#files / 5)))
+            H.action_button(o, x + 155, y + 306, 64, '>', 'next')
+        end
+        local item = files[a.selected or 1]
+        if item then
+            if a.kind == 'download' then
+                o[#o + 1] = H.txt(x + 24, y + 354, 13, '&HAAAAAA&', 'Destination: ' .. ass_escape(truncate(H.download_folder, 64)))
+                H.action_button(o, x + 24, y + 396, 140, 'Change folder', 'folder')
+                H.action_button(o, x + math.floor((pw - 110) / 2), y + 396, 110, 'Cancel', 'close')
+                H.action_button(o, x + pw - 164, y + 396, 140, 'Download', 'confirm', '&H1414E5&')
+            else
+                o[#o + 1] = H.rrect(x + 24, y + 340, x + pw - 24, y + 380, 5, '&H282828&', '00')
+                o[#o + 1] = H.txt(x + 32, y + 351, 12, '&HDDDDDD&', ass_escape(truncate(H.direct_url(item.url), 85)))
+                H.action_button(o, x + 24, y + 396, 140, 'Copy all links', 'all')
+                H.action_button(o, x + pw - 164, y + 396, 140, a.copied and 'Copied!' or 'Copy link', 'confirm', '&H1414E5&')
+            end
+        end
+    end
+    H.action_ov.res_x, H.action_ov.res_y = sw, sh
+    H.action_ov.data = table.concat(o, '\n')
+    H.action_ov:update()
+end
+function H.action_open(kind, card)
+    if kind == 'downloads' then H.action = { kind = kind } H.action_draw() return end
+    local target = H.video_target(card)
+    local chosen = card and H.target(card)
+    local folder = target and target.url:match('^(.*/)[^/]+$') or (chosen and chosen.isDir and chosen.url)
+    if not folder then H.flash('No video folder is available') return end
+    H.action = { kind = kind, files = target and { target } or {}, selected = 1, loading = true, sizes = {} }
+    local modal = H.action
+    H.action_draw()
+    if target then H.action_probe(target) end
+    H.fetch_async(folder, function(html)
+        if H.action ~= modal then return end
+        local list = html and parse_folder(folder, html) or {}
+        local files = {}
+        for _, item in ipairs(list) do if item.isMedia or item.isSub then files[#files + 1] = item end end
+        if #files > 0 then modal.files = files H.action_probe(files[1]) end
+        local folders = {}
+        if #files == 0 then for _, item in ipairs(list) do if item.isDir and #folders < 5 then folders[#folders + 1] = item end end end
+        local pending = #folders
+        for _, subfolder in ipairs(folders) do
+            H.fetch_async(subfolder.url, function(subhtml)
+                if H.action ~= modal then return end
+                local entries = subhtml and parse_folder(subfolder.url, subhtml) or {}
+                for _, entry in ipairs(entries) do if entry.isMedia or entry.isSub then modal.files[#modal.files + 1] = entry end end
+                pending = pending - 1
+                if pending == 0 then modal.loading = false if modal.files[1] then H.action_probe(modal.files[1]) end end
+                H.action_draw()
+            end)
+        end
+        if pending == 0 then modal.loading = false end
+        H.action_draw()
+    end)
+end
+function H.action_probe(item)
+    local modal = H.action
+    if not modal or not item or not item.url or modal.sizes[item.url] then return end
     mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true,
-        args = { 'powershell.exe', '-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -Value $args[0]', '--', t.url } },
-        function(ok)
-            if ok then H.flash('Copied video link to clipboard') else H.flash('Could not copy the video link') end
+        args = { 'curl.exe', '-sI', '--max-time', '6', '--max-redirs', '0', '--proto', '=http,https', item.url } },
+        function(ok, result)
+            if H.action ~= modal or not ok or not result or result.status ~= 0 then return end
+            local value = tostring(result.stdout or ''):match('[Cc]ontent%-[Ll]ength:%s*(%d+)')
+            if value then modal.sizes[item.url] = tonumber(value) H.action_draw() end
         end)
 end
-function H.download(c)
-    local t = H.video_target(c)
-    if not t then H.flash('Download is available for videos only') return end
-    local script = [[
-$u = [string]$args[0]
-$dir = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$name = [IO.Path]::GetFileName(([Uri]$u).AbsolutePath)
-if ([string]::IsNullOrWhiteSpace($name)) { $name = 'RMM-Flix-video' }
-$name = [Uri]::UnescapeDataString($name)
-$dest = Join-Path $dir $name
-Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing
-Write-Output $dest
-]]
-    H.flash('Downloading video to your Downloads folder…', 8)
+function H.copy_to_clipboard(value)
     mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true,
-        args = { 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script, '--', t.url } },
+        args = { 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script_dir .. '\\bridge.ps1', 'clipboard', value } },
         function(ok, res)
-            if ok then
-                local out = type(res) == 'table' and tostring(res.stdout or ''):gsub('[\r\n]+', '') or ''
-                H.flash(out ~= '' and ('Downloaded video: ' .. out) or 'Video download completed', 8)
-            else H.flash('Video download failed', 8) end
+            if ok and res and res.status == 0 then
+                if H.action then H.action.copied = true H.action_draw() end
+                H.flash('Copied!')
+                mp.add_timeout(2, function() if H.action and H.action.copied then H.action_close() end end)
+            else H.flash('Could not copy link') end
         end)
 end
+function H.action_command(command)
+    local a = H.action
+    if not a then return end
+    if command == 'close' then H.action_close() return end
+    local index = command:match('^select:(%d+)$')
+    if index then a.selected = tonumber(index) H.action_probe(a.files[a.selected]) H.action_draw() return end
+    if command == 'prev' or command == 'next' then
+        local total = a.kind == 'downloads' and #((H.read_json(H.DOWNLOAD_STATE) or {}).jobs or {}) or #(a.files or {})
+        a.page = math.max(0, math.min(math.ceil(total / 5) - 1, (a.page or 0) + (command == 'next' and 1 or -1)))
+        H.action_draw()
+        return
+    end
+    if a.kind == 'downloads' then
+        local verb, id = command:match('^(%a+):(.+)$')
+        if verb == 'open' or verb == 'play' then
+            local jobs = (H.read_json(H.DOWNLOAD_STATE) or {}).jobs or {}
+            for _, j in ipairs(jobs) do if j.id == id then
+                if j.status == 'completed' and verb == 'play' then H.action_close() mp.commandv('loadfile', j.destination, 'replace')
+                elseif j.status == 'completed' then mp.command_native_async({ name = 'subprocess', playback_only = false, args = { 'explorer.exe', '/select,', j.destination } }, function() end) end
+                break
+            end end
+        elseif verb and id then H.send_download_command({ action = verb, id = id }) end
+        H.action_draw()
+        return
+    end
+    local item = a.files[a.selected or 1]
+    if not item then return end
+    if command == 'folder' then
+        input.get({ prompt = 'Download folder', default_text = H.download_folder, submit = function(value)
+            if value and value ~= '' then H.download_folder = value H.action_draw() end
+        end })
+    elseif command == 'all' and a.kind == 'copy' then
+        local urls = {}
+        for _, f in ipairs(a.files) do urls[#urls + 1] = H.direct_url(f.url) end
+        H.copy_to_clipboard(table.concat(urls, '\r\n'))
+    elseif command == 'confirm' and a.kind == 'copy' then H.copy_to_clipboard(H.direct_url(item.url))
+    elseif command == 'confirm' and a.kind == 'download' then
+        if H.send_download_command({ action = 'enqueue', url = item.url, name = item.title, folder = H.download_folder }) then
+            H.action_open('downloads')
+            H.flash('Download queued: ' .. (item.title or 'video'))
+        end
+    end
+end
+function H.copy_link(c) H.action_open('copy', c) end
+function H.download(c) H.action_open('download', c) end
+function H.download_toast(message)
+    local w, h = get_osd_size()
+    local tw = math.min(440, w - 30)
+    local x, y = w - tw - 20, h - 80
+    H.toast_ov.res_x, H.toast_ov.res_y = w, h
+    H.toast_ov.data = H.rrect(x, y, x + tw, y + 54, 8, '&H252525&', '00') .. '\n' ..
+        H.rrect(x, y, x + 4, y + 54, 2, H.THEME.red, '00') .. '\n' ..
+        H.txt(x + 18, y + 17, 14, '&HFFFFFF&', ass_escape(truncate(message, 53)), true)
+    H.toast_ov:update()
+    if H.toast_timer then H.toast_timer:kill() end
+    H.toast_timer = mp.add_timeout(6, function() H.toast_ov:remove() H.toast_timer = nil end)
+end
+H.download_seen = nil
+mp.add_periodic_timer(0.7, function()
+    local state = H.read_json(H.DOWNLOAD_STATE)
+    if not state or type(state.jobs) ~= 'table' then return end
+    if not H.download_seen then
+        H.download_seen = {}
+        for _, j in ipairs(state.jobs) do H.download_seen[j.id] = j.status end
+    else
+        for _, j in ipairs(state.jobs) do
+            local previous = H.download_seen[j.id]
+            if previous and previous ~= j.status then
+                if j.status == 'completed' then H.download_toast('Download finished: ' .. (j.name or 'video'))
+                elseif j.status == 'failed' then H.download_toast('Download failed: ' .. (j.error or 'Unknown error')) end
+            end
+            H.download_seen[j.id] = j.status
+        end
+    end
+    if H.action and H.action.kind == 'downloads' then H.action_draw() end
+end)
 function H.cycle_q()
     local c = (H.popup and H.popup.card) or H.cur_card()
     if not c or c.kind ~= 'movie' then return end
@@ -3396,6 +3585,10 @@ function H.feat_step(d)
     H.row = 0
     render()
 end
+mp.add_periodic_timer(8, function()
+    if active and view_mode == 'home' and #H.featured > 1 and not H.popup and not H.action
+        and not (H.hover_draw and H.hover_draw:match('^0:')) then H.feat_step(1) end
+end)
 function H.page(r, d)
     local row, L = H.rows[r], H.L
     if not row or not L then return end
@@ -3428,6 +3621,14 @@ function H.act(h)
     elseif a == 'feat_prev' or a == 'feat_next' then H.feat_step(a == 'feat_next' and 1 or -1)
     elseif a == 'left' or a == 'right' then H.page(h.r, a == 'right' and 1 or -1)
     elseif a == 'search' then H.start_search('')
+    elseif a == 'home' then H.go_home()
+    elseif a == 'movies' or a == 'tv' then
+        for ri, row in ipairs(H.rows or {}) do
+            if row.id == (a == 'movies' and 'recent_movies' or 'tv') then H.row, H.vscroll = ri, ri render() break end
+        end
+    elseif a == 'downloads' then H.action_open('downloads')
+    elseif a == 'download' then H.download(h.card)
+    elseif a == 'copy' then H.copy_link(h.card)
     elseif a == 'bookmarks' then H.open_bm()
     elseif a == 'gateway' then H.leave() load_folder(GATEWAY_URL, false)
     elseif a == 'settings' then H.open_settings()
@@ -3456,6 +3657,17 @@ function H.act(h)
     elseif a == 'pclose' then H.close_popup(true) end
 end
 function H.click(x, y)
+    if H.action then
+        for k = #H.action_hits, 1, -1 do
+            local b = H.action_hits[k]
+            if H.in_rect(x, y, b) then H.action_command(b.command) return end
+        end
+        return
+    end
+    for k = #H.hits, 1, -1 do
+        local b = H.hits[k]
+        if b.icon and H.in_rect(x, y, b) then return H.act(b) end
+    end
     if H.popup and H.prect and H.in_rect(x, y, H.prect) then
         for k = #H.hits, 1, -1 do
             local h = H.hits[k]
@@ -3490,7 +3702,7 @@ end
 -- exists the homepage rows are used. Browsing, filtering and sorting never ask TMDB: posters are requested with the
 -- "cache" context, except the first page (30 titles) of the unfiltered Home view, which are the homepage items.
 -- Ctrl+O switches to the previous row homepage (DFX_CLASSIC_HOME=1 starts with it).
-H.libmode = os.getenv('DFX_CLASSIC_HOME') ~= '1'
+H.libmode = os.getenv('DFX_LIBRARY_GRID') == '1'
 H.LIB_JSON = H.HOME_DIR .. '/library.json'
 H.LRAD = 12
 H.lview, H.lsort, H.lsel, H.lrow0, H.lfocus, H.lside, H.lsoff = 'home', 'recent', 1, 0, 'grid', 1, 0
@@ -4254,7 +4466,8 @@ function H.bind()
         else H.row, H.vscroll = H.first_row(), 0 render() end
     end)
     B('ESC', 'df-esc', function()
-        if mp.get_property_bool('fullscreen') then mp.set_property_bool('fullscreen', false)
+        if H.action then H.action_close()
+        elseif mp.get_property_bool('fullscreen') then mp.set_property_bool('fullscreen', false)
         elseif H.popup then H.close_popup(true)
         elseif H.lib_active and (H.lfocus == 'side' or H.lfly) then H.lfocus, H.lfly = 'grid', false render()
         elseif mp.get_property('path') then active = false sync_uosc() update_keybindings() render() end
@@ -4288,10 +4501,14 @@ function H.bind()
         local lc = ch:lower()
         if H.net_panel and (lc == 'r' or lc == 's') then
             if lc == 'r' then H.retry() else H.open_settings() end
+        elseif H.action then return
         elseif ch == '/' then H.start_search('')
         elseif lc == 'i' then H.toggle_info()
         elseif lc == 'q' then H.cycle_q()
         elseif lc == 'b' then H.bookmark((H.popup and H.popup.card) or H.cur_card())
+        elseif lc == 'd' then H.download((H.popup and H.popup.card) or H.cur_card())
+        elseif lc == 'c' then H.copy_link((H.popup and H.popup.card) or H.cur_card())
+        elseif lc == 'j' then H.action_open('downloads')
         elseif lc == 'g' then
             if mp.get_property('path') then active = false sync_uosc() update_keybindings() render() end
         else H.start_search(ch) end
@@ -4302,6 +4519,7 @@ local function handle_mouse_click()
     local mx, my = mp.get_mouse_pos()
     local osd_w, osd_h = get_osd_size()
     if not mx or not my then return end
+    if H.action then return H.click(mx, my) end
     if active and view_mode == "browse" and H.popup then
         if H.prect and H.in_rect(mx, my, H.prect) then
             for k = #H.hits, 1, -1 do
@@ -4651,6 +4869,7 @@ function update_keybindings()
             end
         end, { repeatable = true })
         mp.add_forced_key_binding("ESC", "df-esc", function()
+            if H.action then H.action_close() return end
             -- fullscreen chosen during playback carries over to browsing; Esc leaves it first
             if mp.get_property_bool("fullscreen") then mp.set_property_bool("fullscreen", false) return end
             if view_mode == "browse" and H.popup then H.close_popup(true) return end
@@ -4697,6 +4916,7 @@ function update_keybindings()
                 return
             end
             if not search_focused then
+                if H.action then return end
                 if ch == "/" then
                     search_focused = true
                     caret_pos = #search_query
@@ -4707,6 +4927,13 @@ function update_keybindings()
                     H.browse_cycle_q(H.popup and H.popup.bi or selected)
                 elseif ch == "b" or ch == "B" then
                     toggle_bookmark_selected()
+                elseif ch == "d" or ch == "D" then
+                    local item = items[selected]
+                    if item then H.download({ kind = 'file', item = item }) end
+                elseif ch == "c" or ch == "C" then
+                    local item = items[selected]
+                    if item then H.copy_link({ kind = 'file', item = item }) end
+                elseif ch == "j" or ch == "J" then H.action_open('downloads')
                 elseif ch == "v" or ch == "V" then
                     grid_mode = not grid_mode
                     if not grid_mode then clear_poster_overlays() end
@@ -4974,6 +5201,28 @@ function H.fetch_async(url, cb)
         if ok and res and res.status == 0 and res.stdout and res.stdout ~= '' then cb(res.stdout) else cb(nil) end
     end)
 end
+function H.auto_subtitles(cur)
+    if not cur or USER_CONFIG.subLang == 'off' then return end
+    local folder = cur.url:match('^(.*/)[^/]+$')
+    if not folder then return end
+    H.fetch_async(folder, function(html)
+        if not html or not H.cur or H.cur.url ~= cur.url then return end
+        local list = parse_folder(folder, html) or {}
+        local subs = {}
+        for _, item in ipairs(list) do if item.isSub then subs[#subs + 1] = item end end
+        if #subs == 0 then return end
+        local stem = (cur.url:match('/([^/]+)$') or ''):gsub('%%[%da-fA-F][%da-fA-F]', ''):gsub('%.[^.]+$', ''):lower()
+        local best, best_score = nil, -1
+        for _, item in ipairs(subs) do
+            local name = (item.title or ''):lower()
+            local score = 0
+            if name:find('english', 1, true) or name:find('.en.', 1, true) or name:find('.eng.', 1, true) then score = score + 5 end
+            if stem ~= '' and name:find(stem, 1, true) then score = score + 3 end
+            if score > best_score then best, best_score = item, score end
+        end
+        if best and H.cur and H.cur.url == cur.url then mp.commandv('sub-add', best.url, 'select') end
+    end)
+end
 H.prompt_ov = mp.create_osd_overlay('ass-events')
 function H.prompt_hide()
     if H.prompt_on then
@@ -5029,7 +5278,7 @@ end
 mp.add_periodic_timer(0.5, function()
     if active or not H.pl or H.next_cancel or not H.cur then H.prompt_hide() return end
     local rem, dur = mp.get_property_number('time-remaining'), mp.get_property_number('duration', 0)
-    local nt = (rem and rem >= 0 and rem <= 15 and dur >= 300) and H.next_title() or nil
+    local nt = (rem and rem >= 0 and rem <= 5 and dur >= 300) and H.next_title() or nil
     if not nt then H.prompt_hide() return end
     local w, h = mp.get_osd_size()
     if not w or w <= 0 or not h or h <= 0 then return end
@@ -5039,7 +5288,7 @@ mp.add_periodic_timer(0.5, function()
     H.prompt_ov.res_x, H.prompt_ov.res_y = w, h
     H.prompt_ov.data = table.concat({
         ass_rect(x1, y1, x2, y2, '&H221618&', '&H18&'),
-        ass_rect(x1, y1, x1 + 5, y2, '&HD65C7C&', '&H00&'),
+        ass_rect(x1, y1, x1 + 5, y2, '&H1414E5&', '&H00&'),
         string.format('{\\an7\\pos(%d,%d)\\fs15\\bord0\\shad0\\c&HB8B0C0&}NEXT EPISODE IN %d s', x1 + 22, y1 + 12, math.ceil(rem)),
         string.format('{\\an9\\pos(%d,%d)\\fs15\\bord0\\shad0\\c&HB8B0C0&}[N] Play now    [C] Cancel', x2 - 18, y1 + 12),
         string.format('{\\an7\\pos(%d,%d)\\fs21\\b1\\bord0\\shad0\\c&HFFFFFF&}%s', x1 + 22, y1 + 38, (ass_escape(truncate(nt, 52)))),
@@ -5236,6 +5485,7 @@ end)
 mp.register_event('file-loaded', function()
     if not H.cur then return end
     pcall(H.fix_tracks)
+    pcall(H.auto_subtitles, H.cur)
     local tok = {}
     H.trk_tok = tok
     mp.add_timeout(1.5, function() if H.trk_tok == tok then H.trk_ready = true end end)

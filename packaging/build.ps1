@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Builds the RMM Flix Windows packages:
-    packaging\out\RMMFlix-Setup.exe     (Inno Setup installer)
-    packaging\out\RMMFlix-Portable.zip  (extract and run)
+    packaging\out\RMM-Flix-Setup.exe     (Inno Setup installer)
+    packaging\out\RMM-Flix-Portable.zip  (extract and run)
 .DESCRIPTION
   Every bundled third-party download is pinned by URL and SHA-256 and cached in
   packaging\.cache. Nothing personal is packaged as text (no gateway address,
@@ -12,20 +12,17 @@
   Existing artifacts in the output folder are never overwritten or deleted: the
   build stops, unless -ArchiveExisting moves them to out\archive\<time>\ first.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0
+  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.2.0",
     [switch]$SkipInstaller,
     [string]$Iscc = "",
     [string]$CacheDir = "",
     [switch]$NoBuiltinTmdb,
-    # -TestBuild: test-only package (see below). Only a test build may compile in a default gateway.
+    # -TestBuild: test-only package with separate local data and installer identity.
     [switch]$TestBuild,
-    # -NoDefaultGateway: compile no default gateway. Always in effect for release builds (forced below); with
-    # -TestBuild it produces a test package without one.
-    [switch]$NoDefaultGateway,
     # -ArchiveExisting: move existing artifacts in the output folder to out\archive\<time>\ (with a SHA-256 list)
     # instead of stopping. Nothing is deleted or overwritten either way.
     [switch]$ArchiveExisting
@@ -84,7 +81,7 @@ $Stage = J $Work "RMMFlix"
 $App   = J $Stage "app"
 
 $NumVer = [regex]::Match($Version, '^\d+\.\d+\.\d+').Value
-if (-not $NumVer) { throw "Invalid -Version '$Version' (expected e.g. 0.1.0 or 0.1.0-beta.1)" }
+if (-not $NumVer) { throw "Invalid -Version '$Version' (expected e.g. 0.2.0 or 0.2.0-beta.1)" }
 
 # ---- pinned third-party components ------------------------------------------
 $Pins = [ordered]@{
@@ -132,8 +129,8 @@ function Get-Pinned($p) {
 
 Write-Host "== RMM Flix $Version =="
 New-Item -ItemType Directory -Force $Cache, $Out | Out-Null
-$Zip   = J $Out "RMMFlix-Portable.zip"
-$Setup = J $Out "RMMFlix-Setup.exe"
+$Zip   = J $Out "RMM-Flix-Portable.zip"
+$Setup = J $Out "RMM-Flix-Setup.exe"
 $Sums  = J $Out "SHA256SUMS.txt"
 $ArchivedTo = Protect-ExistingArtifacts @($Zip, $Setup, $Sums) $Out ([bool]$ArchiveExisting)
 
@@ -170,16 +167,18 @@ $hits = 0
 $lines = foreach ($l in [IO.File]::ReadAllLines($F.uoscconf, [Text.Encoding]::UTF8)) {
     if ($l -eq "autohide=no") { $hits++; "autohide=yes" }
     elseif ($l -like "controls=*") { $hits++; "controls=$UoscControls" }
+    elseif ($l -eq "color=") { $hits++; "color=foreground=e51414,foreground_text=ffffff,background=141414,background_text=ffffff,curtain=141414,match=e51414" }
     else { $l }
 }
-if ($hits -ne 2) { throw "uosc.conf layout changed ($hits overrides applied); review the overrides" }
+if ($hits -ne 3) { throw "uosc.conf layout changed ($hits overrides applied); review the overrides" }
 [IO.File]::WriteAllLines((J $App "config" "script-opts" "uosc.conf"), [string[]]$lines, (New-Object Text.UTF8Encoding $false))
 Copy-Item $F.thumbfast (J $App "config" "scripts" "thumbfast.lua")
 Copy-Item (J $Pkg "config" "mpv.conf"), (J $Pkg "config" "input.conf") (J $App "config")
 
 # RMM Flix player script and helper workers
 Copy-Item (J $Src "scripts" "dhakaflix.lua") (J $App "rmm-flix" "scripts")
-foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "img2bgra.cs") {
+Copy-Item (J $Src "scripts" "bridge.ps1") (J $App "rmm-flix" "scripts")
+foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "downloads.mjs", "img2bgra.cs") {
     Copy-Item (J $Src $f) (J $App "rmm-flix")
 }
 
