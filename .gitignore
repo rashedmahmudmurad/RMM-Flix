@@ -1,0 +1,53 @@
+# Credentials and personal configuration
+tmdb.env
+*.env
+.env
+packaging/secrets/
+OrbitPlayer/tmdb.env
+%APPDATA%/OrbitPlayer/tmdb.env
+RMMFlix/tmdb.env
+%APPDATA%/RMMFlix/tmdb.env
+# the same file in the folder of the previous product name
+SamOnlineMPV/tmdb.env
+%APPDATA%/SamOnlineMPV/tmdb.env
+
+# Local caches, bookmarks, and runtime artifacts
+rmmflix_cache/
+dhakaflix_cache/
+tmdb_cache/
+bookmarks.json
+*.bgra
+*.log
+rmm-flix/*.png
+rmm-flix/img2bgra.exe
+
+# Tauri / Node build artifacts
+node_modules/
+dist/
+target/
+
+# Upstream mpv clone (has its own .git; never modified or vendored here)
+mpv/
+
+# Legacy Tauri prototype (superseded by rmm-flix/)
+app/
+
+# Packaging downloads and build outputs
+packaging/.cache/
+packaging/out/
+
+# Runtime user data that must never be committed
+history.json
+watch_later/
+mpv_cache/
+RMMFlix/config.json
+dhakaflix-mpv/indexer.mjs
+*.tsv
+portable.flag
+
+# Editor
+.vscode/
+.venv/
+
+# Legacy Orbit Player screenshots; replace with current, cleared RMM Flix captures.
+docs/images/

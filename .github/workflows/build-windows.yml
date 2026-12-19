@@ -1,0 +1,68 @@
+name: Build Windows packages
+
+# Builds packages as workflow artifacts only; it never publishes a release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+  pull_request:
+    paths:
+      - "rmm-flix/**"
+      - "packaging/**"
+      - "shared/**"
+      - "tests/**"
+      - "docs/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax-check workers
+        run: for f in rmm-flix/*.mjs; do node --check "$f"; done
+      - name: Node tests
+        run: node --test tests/*.test.mjs
+      - name: Lua tests (LuaJIT-compatible)
+        run: |
+          pip install lupa
+          python tests/lua_parity.py
+          python tests/search_core.py
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache pinned downloads
+        uses: actions/cache@v4
+        with:
+          path: packaging/.cache
+          key: pinned-${{ hashFiles('packaging/build.ps1') }}
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build packages
+        shell: powershell
+        env:
+          DFX_MPV_URL: ${{ vars.MPV_URL }}
+          DFX_MPV_SHA256: ${{ vars.MPV_SHA256 }}
+        run: |
+          if ("${{ github.event_name }}" -eq "pull_request") {
+            .\packaging\build.ps1 -Version "0.0.0-ci" -NoBuiltinTmdb -NoDefaultGateway
+          } else {
+            .\packaging\build.ps1 -Version "${{ github.event.inputs.version }}" -NoBuiltinTmdb -NoDefaultGateway
+          }
+      # Do not publish package artifacts until the complete corresponding source
+      # for the pinned mpv binary and its statically linked dependencies is bundled.
+      # See docs/LICENSING_AUDIT.md.

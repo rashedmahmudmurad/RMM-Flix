@@ -1,0 +1,41 @@
+{
+  "_comment": "Platform-neutral About content shared by the Windows app and the planned Android phone/TV apps. The application version is supplied by each build. Logo files in this folder are unmodified official assets (SVG) plus PNG renders of them.",
+  "schema": 1,
+  "appName": "RMM Flix",
+  "tagline": "A cinematic streaming experience.",
+  "credit": "Original project by Md Boneyamin Saimon (queenhunter). Modified fork by RMM Flix, 2026.",
+  "builtWith": "Built with MPV and open-source technologies.",
+  "repository": {
+    "heading": "Source Repository",
+    "label": "rashedmahmudmurad/RMM-Flix",
+    "url": "https://github.com/rashedmahmudmurad/RMM-Flix",
+    "icon": "github_mark_white.png"
+  },
+  "tmdb": {
+    "section": "Movie & TV Data",
+    "heading": "Powered by TMDB",
+    "description": "Movie and television metadata, posters and ratings.",
+    "disclaimer": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "url": "https://www.themoviedb.org/",
+    "logo": "tmdb_logo_blue_short.png"
+  },
+  "acknowledgements": {
+    "heading": "Acknowledgements",
+    "items": ["MPV", "Open-source contributors", "Third-party libraries"]
+  },
+  "licence": {
+    "heading": "Licence",
+    "projectLicence": "GPL-3.0-or-later (see LICENSE.txt)",
+    "projectLicencePending": "The project licence has not been chosen yet.",
+    "components": [
+      { "name": "mpv", "role": "media player engine", "licence": "GPL-3.0-or-later as distributed (mpv is GPL-2.0-or-later; its FFmpeg is built with --enable-version3)" },
+      { "name": "uosc", "role": "on-screen controls", "licence": "LGPL-2.1" },
+      { "name": "thumbfast", "role": "seek-bar thumbnails", "licence": "MPL-2.0" },
+      { "name": "Node.js", "role": "catalog helper runtime", "licence": "MIT" },
+      { "name": "Inno Setup", "role": "installer only", "licence": "Inno Setup License" },
+      { "name": "Octicons (GitHub mark)", "role": "repository icon", "licence": "MIT" }
+    ],
+    "noticesFile": "THIRD_PARTY_NOTICES.txt",
+    "licencesFolder": "licenses"
+  }
+}

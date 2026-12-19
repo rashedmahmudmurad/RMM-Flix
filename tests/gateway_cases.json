@@ -1,0 +1,19 @@
+[
+  ["http://192.0.2.10/index.html", "http://192.0.2.10/"],
+  ["http://192.0.2.10/", "http://192.0.2.10/"],
+  ["http://192.0.2.10", "http://192.0.2.10/"],
+  ["192.0.2.10", "http://192.0.2.10/"],
+  ["  192.0.2.10/index.html  ", "http://192.0.2.10/"],
+  ["http://192.0.2.10/Index.HTM", "http://192.0.2.10/"],
+  ["http://192.0.2.10/default.aspx?x=1#top", "http://192.0.2.10/"],
+  ["http://192.0.2.10/index.php", "http://192.0.2.10/"],
+  ["http://192.0.2.10:8080/movies/index.html", "http://192.0.2.10:8080/movies/"],
+  ["https://media.example.com/files", "https://media.example.com/files/"],
+  ["https://media.example.com/files/?a=b", "https://media.example.com/files/"],
+  ["http://index.html", "http://index.html/"],
+  ["http://host/notindex.html", "http://host/notindex.html/"],
+  ["http://host/index.html.bak", "http://host/index.html.bak/"],
+  ["ftp://192.0.2.10/", ""],
+  ["", ""],
+  ["   ", ""]
+]
