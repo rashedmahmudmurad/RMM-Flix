@@ -76,7 +76,7 @@ function loadEnv() {
   return out;
 }
 
-const creds = loadEnv();
+const creds = CFG.tmdbEnabled ? loadEnv() : { apiKey: "", readToken: "" };
 // where the credentials come from (never their values): "user config", "built-in (launcher)", "environment" or "none"
 const CRED_SOURCE = (() => {
   if (!creds.readToken && !creds.apiKey) return "none";
@@ -184,7 +184,7 @@ function cbSuccess() {
 }
 async function tmdbFetchJson(endpoint, meta = {}) {
   meta.status = 0;
-  if (!creds.readToken && !creds.apiKey) return null;
+  if (!CFG.tmdbEnabled || (!creds.readToken && !creds.apiKey)) return null;
   const kind = meta.kind || endpoint.split(/[/?]/)[1] || "other";
   const skip = () => { meta.paused = true; tstats.skippedPaused++; return null; };
   if (pausedLeft() > 0 || (cbLevel > 0 && cbProbe)) return skip();
@@ -961,15 +961,16 @@ function ensureDetails(key) {
 
 function detailsFor(url) {
   const it = index.items[url];
-  if (!it || it.kind !== "tmdb") return { status: it ? "none" : "unknown" };
-  const t = index.titles[it.ref];
+  const ref = it && (it.kind === "tmdb" ? it.ref : it.tmdbRef);
+  if (!ref) return { status: it ? "none" : "unknown" };
+  const t = index.titles[ref];
   if (!t) return { status: "unknown" };
   const base = { mediaType: t.type, title: t.title, year: t.year, overview: t.overview, genres: t.genres };
   if (detailsFresh(t)) return { status: "ready", ...base, ...t.details, overview: t.details.overview || t.overview };
   const backoff = t.detailsRetryAt && nowMs() < t.detailsRetryAt;
   // while TMDB is paused (HTTP 429 backoff or circuit breaker) the cached part is shown and nothing is queued
   if (!backoff && pausedLeft() === 0 && creds && (creds.readToken || creds.apiKey)) {
-    ensureDetails(it.ref).catch(() => {});
+    ensureDetails(ref).catch(() => {});
     return { status: "loading", ...base, ...(t.details || {}) };
   }
   return { status: t.details ? "ready" : "partial", ...base, ...(t.details || {}) };
@@ -1026,21 +1027,43 @@ function fadeBackdrop(buf, w, h) {
   }
   return buf;
 }
+function gatewayBackdrop(it, w, h) {
+  if (it && it.kind === "gateway") {
+    const art = index.assets[it.ref];
+    if (!art || !art.file) return { status: "none" };
+    const base = `g_bd_${hashKey(it.ref).slice(0, 12)}`;
+    const out = bgraFsPath(base, w, h);
+    if (fileOk(out, w * h * 4)) return { status: "ready", bgraPath: out, w, h };
+    const failedAt = backdropFailures.get(out);
+    if (failedAt && nowMs() - failedAt < CONV_RETRY) return { status: "none" };
+    once(inflight.conv, out, async () => {
+      const tmp = out + ".raw";
+      const result = await convertToBgra(posterFsPath(art.file), tmp, w, h, "cover");
+      if (!result.ok) { backdropFailures.set(out, nowMs()); try { fs.unlinkSync(tmp); } catch {} return; }
+      writeFileAtomic(out, fadeBackdrop(fs.readFileSync(tmp), w, h));
+      try { fs.unlinkSync(tmp); } catch {}
+      backdropFailures.delete(out);
+    }).catch(() => backdropFailures.set(out, nowMs()));
+    return { status: "loading" };
+  }
+  return { status: "none" };
+}
 function backdropFor(url, w, h) {
   const it = index.items[url];
-  if (!it || it.kind !== "tmdb") return { status: it ? "none" : "unknown" };
-  const t = index.titles[it.ref];
+  const ref = CFG.tmdbEnabled && it && (it.kind === "tmdb" ? it.ref : it.tmdbRef);
+  if (!ref) return it && it.kind === "gateway" ? gatewayBackdrop(it, w, h) : { status: it ? "none" : "unknown" };
+  const t = index.titles[ref];
   if (!t) return { status: "unknown" };
   const hasKey = !!t.details && Object.prototype.hasOwnProperty.call(t.details, "backdrop");
   if (!hasKey) {
-    if (!creds || !(creds.readToken || creds.apiKey)) return { status: "none" };
-    if (t.detailsRetryAt && nowMs() < t.detailsRetryAt) return { status: "none" };
+    if (!creds || !(creds.readToken || creds.apiKey)) return gatewayBackdrop(it, w, h);
+    if (t.detailsRetryAt && nowMs() < t.detailsRetryAt) return gatewayBackdrop(it, w, h);
     if (t.details && detailsFresh(t)) t.detailsAt = 0; // one refetch adds backdrop_path to older cached details
-    ensureDetails(it.ref).catch(() => {});
+    ensureDetails(ref).catch(() => {});
     return { status: "loading" };
   }
   const bp = t.details.backdrop;
-  if (!bp) return { status: "none" };
+  if (!bp) return gatewayBackdrop(it, w, h);
   const base = `b_${t.type}_${t.id}_${hashKey(bp).slice(0, 10)}`;
   const out = bgraFsPath(base, w, h);
   if (fileOk(out, w * h * 4)) return { status: "ready", bgraPath: out, w, h };
@@ -1053,7 +1076,7 @@ function backdropFor(url, w, h) {
       if (!buf) { backdropFailures.set(out, nowMs()); return; }
       writeFileAtomic(posterFsPath(file), buf);
     }
-    const cur = index.titles[it.ref];
+    const cur = index.titles[ref];
     if (cur && (cur.backdropFile !== file || cur.backdropBase !== base)) {
       cur.backdropFile = file;
       cur.backdropBase = base;
@@ -1088,6 +1111,7 @@ function takeSearchBudget() {
 // allow=false (cache context): only cached search results are used and nothing is sent to TMDB.
 // A forced lookup (Ctrl+R) that fails keeps the cached title: TMDB being down never removes metadata or artwork.
 async function resolveTmdb(info, force, allow) {
+  if (!CFG.tmdbEnabled) return { key: null };
   const qk = `${info.mediaHint}|${normStr(info.title)}|${info.year || ""}`;
   const s = index.searches[qk];
   const cached = () => { const c = index.searches[qk]; return c && c.ref && titleUsable(index.titles[c.ref]) ? c.ref : null; };
@@ -1171,16 +1195,19 @@ async function resolveItemNow(item, w, h, force, allow) {
   let untried = false;
   let retryIn = OFFLINE_RETRY;
 
-  // posterSource "folder" (default): a picture inside the folder wins and TMDB is not asked for that item at all
+  // Folder artwork always remains the card poster; optional TMDB may add metadata.
+  let folderFound = false;
   if (CFG.posterSource === "folder" && !item.isImg) {
-    if (await tryFolderPicture(item, info, w, h, 0, {})) return;
+    folderFound = await tryFolderPicture(item, info, w, h, 0, {});
+    if (folderFound && !CFG.tmdbEnabled) return;
   }
 
-  if (!info.skipTmdb) {
+  if (CFG.tmdbEnabled && !info.skipTmdb) {
     const t = await resolveTmdb(info, force, allow);
     if (t.key && force && allow && pausedLeft() === 0) await refreshTitle(t.key);
     if (t.key && index.titles[t.key]) {
-      index.items[url] = { kind: "tmdb", ref: t.key, checkedAt: nowMs() };
+      if (folderFound) index.items[url].tmdbRef = t.key;
+      else index.items[url] = { kind: "tmdb", ref: t.key, checkedAt: nowMs() };
       saveIndexSoon();
       return;
     }
@@ -1191,6 +1218,11 @@ async function resolveItemNow(item, w, h, force, allow) {
   const retryTmdbAt = offline ? nowMs() + retryIn : 0;
   // tmdbUntried: TMDB was not asked (cache context); a later homepage or search context looks the title up
   const pending = untried ? { tmdbUntried: true } : {};
+  if (folderFound) {
+    Object.assign(index.items[url], { retryTmdbAt, tmdbCheckedAt: nowMs(), ...pending });
+    saveIndexSoon();
+    return;
+  }
 
   if (item.isImg) {
     const id = await ensureAsset(url);
@@ -1215,7 +1247,7 @@ async function resolveItemNow(item, w, h, force, allow) {
 function validItemRecord(url) {
   const it = index.items[url];
   if (!it) return null;
-  if (it.kind === "tmdb") return titleUsable(index.titles[it.ref]) ? it : null;
+  if (it.kind === "tmdb") return CFG.tmdbEnabled && titleUsable(index.titles[it.ref]) ? it : null;
   if (it.kind === "gateway") return assetUsable(index.assets[it.ref]) ? it : null;
   return it.kind === "none" ? it : null;
 }
@@ -1247,6 +1279,9 @@ function displayFor(it, item) {
       return { source: "tmdb", mediaType: t.type, title: t.title || item.title, year: t.year || null, genres: t.genres || [], overview: t.overview || "" };
     }
   } else if (it && (it.kind === "gateway" || it.kind === "none")) {
+    const t = CFG.tmdbEnabled && it.tmdbRef && index.titles[it.tmdbRef];
+    if (t && titleUsable(t)) return { source: "gateway", mediaType: t.type, title: t.title || it.title || item.title,
+      year: t.year || it.year || null, genres: t.genres || [], overview: t.overview || "" };
     return { source: it.kind, mediaType: it.mediaType || "movie", title: it.title || item.title, year: it.year || null, genres: [], overview: "" };
   }
   return { source: "loading", mediaType: item.isDir ? "folder" : "movie", title: item.title, year: null, genres: [], overview: "" };
@@ -1291,7 +1326,7 @@ async function processItem(job) {
   const { item } = job;
   const [w0, h0] = [...job.sizes][0].split(":")[0].split("x").map(Number);
   let it = job.force ? null : validItemRecord(item.url);
-  if (!it || (job.allow && it.tmdbUntried)) {
+  if (!it || (job.allow && it.tmdbUntried) || (CFG.tmdbEnabled && job.allow && it.kind === "gateway" && !it.tmdbRef && !it.tmdbCheckedAt)) {
     await resolveItem(item, w0, h0, job.force, job.allow);
     it = validItemRecord(item.url);
   }
@@ -1357,8 +1392,10 @@ function pumpQueue() {
 // Synchronous cache lookup: valid cached artwork is returned immediately. allow=false never queues TMDB work.
 function describe(item, w, h, force, allow, radius) {
   const it = force ? null : validItemRecord(item.url);
-  const out = { ...displayFor(it || index.items[item.url], item), bgraPath: "", w, h, r: radius || undefined };
+  const out = { ...displayFor(it || (CFG.tmdbEnabled ? index.items[item.url] : null), item), bgraPath: "", w, h, r: radius || undefined };
   if (!it) return { ...out, status: "loading", needsJob: true };
+  if (CFG.tmdbEnabled && allow && it.kind === "gateway" && !it.tmdbRef && !it.tmdbCheckedAt)
+    return { ...out, status: "loading", needsJob: true };
   const art = artFor(it, !!radius);
   if (art) {
     const p = bgraFsPath(art.base, w, h);
@@ -1590,7 +1627,7 @@ const server = http.createServer((req, res) => {
       for (const u of urls) {
         if (typeof u !== "string" || !u) continue;
         let d;
-        try { d = detailsFor(u); } catch { d = { status: "unknown" }; }
+        try { d = CFG.tmdbEnabled ? detailsFor(u) : { status: "unknown" }; } catch { d = { status: "unknown" }; }
         if (d.status === "loading") pending++;
         results[u] = d;
       }

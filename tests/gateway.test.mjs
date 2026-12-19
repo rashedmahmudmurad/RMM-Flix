@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { normalizeGatewayUrl, parseGateways, safeDecode, decodeEntities } from "../rmm-flix/dfx_paths.mjs";
+import { normalizeGatewayUrl, GATEWAY_URL, loadConfig, safeDecode, decodeEntities } from "../rmm-flix/dfx_paths.mjs";
 
 const cases = JSON.parse(fs.readFileSync(new URL("./gateway_cases.json", import.meta.url), "utf8"));
 
@@ -9,16 +9,10 @@ test("normalizeGatewayUrl matches the shared case table", () => {
   for (const [raw, want] of cases) assert.equal(normalizeGatewayUrl(raw), want, JSON.stringify(raw));
 });
 
-test("parseGateways: dedupes, normalizes, names, always includes the active gateway", () => {
-  const list = parseGateways(
-    [{ name: "ISP A", url: "http://192.0.2.10/index.html" }, "http://192.0.2.10/", { url: "http://10.0.0.5/" }, { url: "ftp://x/" }, null, 7],
-    "http://192.168.0.9/");
-  assert.deepEqual(list, [
-    { name: "ISP A", url: "http://192.0.2.10/" },
-    { name: "10.0.0.5", url: "http://10.0.0.5/" },
-    { name: "192.168.0.9", url: "http://192.168.0.9/" },
-  ]);
-  assert.deepEqual(parseGateways(undefined, ""), []);
+test("single gateway ignores old saved addresses and host overrides", () => {
+  assert.equal(GATEWAY_URL, "http://172.16.50.4/");
+  assert.equal(loadConfig().gatewayUrl, GATEWAY_URL);
+  assert.deepEqual(loadConfig().serverHosts, []);
 });
 
 test("safeDecode never throws", () => {

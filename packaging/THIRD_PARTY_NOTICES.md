@@ -66,7 +66,7 @@ licence texts are in the `licenses` folder next to this file.
 
 ## Inno Setup (installer only)
 
-The installer (`RMMFlix-Setup.exe`) is created with Inno Setup
+The installer (`RMM-Flix-Setup-<version>.exe`) is created with Inno Setup
 (https://jrsoftware.org/isinfo.php); see `licenses\innosetup-license.txt`.
 
 ## TMDB

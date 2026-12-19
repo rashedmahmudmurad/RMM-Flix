@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Builds the RMM Flix Windows packages:
-    packaging\out\RMMFlix-Setup.exe     (Inno Setup installer)
-    packaging\out\RMMFlix-Portable.zip  (extract and run)
+    packaging\out\RMM-Flix-Setup-<version>.exe (Inno Setup installer)
+    packaging\out\RMM-Flix-Portable.zip  (extract and run)
 .DESCRIPTION
   Every bundled third-party download is pinned by URL and SHA-256 and cached in
   packaging\.cache. Nothing personal is packaged as text (no gateway address,
@@ -12,20 +12,17 @@
   Existing artifacts in the output folder are never overwritten or deleted: the
   build stops, unless -ArchiveExisting moves them to out\archive\<time>\ first.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0
+  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.1
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.1.1",
     [switch]$SkipInstaller,
     [string]$Iscc = "",
     [string]$CacheDir = "",
     [switch]$NoBuiltinTmdb,
-    # -TestBuild: test-only package (see below). Only a test build may compile in a default gateway.
+    # -TestBuild: test-only package with separate local data and installer identity.
     [switch]$TestBuild,
-    # -NoDefaultGateway: compile no default gateway. Always in effect for release builds (forced below); with
-    # -TestBuild it produces a test package without one.
-    [switch]$NoDefaultGateway,
     # -ArchiveExisting: move existing artifacts in the output folder to out\archive\<time>\ (with a SHA-256 list)
     # instead of stopping. Nothing is deleted or overwritten either way.
     [switch]$ArchiveExisting
@@ -37,28 +34,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function J { [IO.Path]::Combine([string[]]$args) }
 
-function Read-GatewaySecretFile([string]$Path) {
-    # DEFAULT_GATEWAY_URL from the gitignored secrets file, or "" when absent. The value is never printed.
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return "" }
-    $v = ""
-    foreach ($l in Get-Content -LiteralPath $Path) {
-        if ($l -match '^\s*DEFAULT_GATEWAY_URL\s*=\s*(.*?)\s*$') { $v = $Matches[1].Trim('"', "'") }
-    }
-    return $v
-}
-function Get-GatewayLeakValues([string[]]$Candidates) {
-    # Every form of a private gateway that must not appear in plain text: the URL without a trailing slash, its
-    # host:port and its bare host. Only compared by the leak scan, never printed.
-    $vals = New-Object System.Collections.Generic.List[string]
-    foreach ($g in $Candidates) {
-        if (-not $g) { continue }
-        $g = $g.Trim().Trim('"', "'")
-        $hostPart = ($g -replace '^[A-Za-z][A-Za-z0-9+.-]*://', '') -replace '[/?#].*$', ''
-        $hostOnly = $hostPart -replace ':\d+$', ''
-        foreach ($v in @($g.TrimEnd('/'), $hostPart, $hostOnly)) { if ($v.Length -ge 4 -and -not $vals.Contains($v)) { $vals.Add($v) } }
-    }
-    return $vals.ToArray()
-}
 function Protect-ExistingArtifacts([string[]]$Paths, [string]$OutDir, [bool]$Archive) {
     # Existing artifacts are never overwritten or deleted silently (an earlier release candidate was lost that way).
     # Without -ArchiveExisting the build stops and changes nothing; with it the files are moved, not deleted, to
@@ -105,8 +80,9 @@ $Work  = J $Out "work"
 $Stage = J $Work "RMMFlix"
 $App   = J $Stage "app"
 
-$NumVer = [regex]::Match($Version, '^\d+\.\d+\.\d+').Value
-if (-not $NumVer) { throw "Invalid -Version '$Version' (expected e.g. 0.1.0 or 0.1.0-beta.1)" }
+$versionMatch = [regex]::Match($Version, '\A([0-9]+\.[0-9]+\.[0-9]+)(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?\z')
+if (-not $versionMatch.Success) { throw "Invalid -Version '$Version' (expected e.g. 0.1.1 or 0.1.1-beta.1)" }
+$NumVer = $versionMatch.Groups[1].Value
 
 # ---- pinned third-party components ------------------------------------------
 $Pins = [ordered]@{
@@ -154,8 +130,8 @@ function Get-Pinned($p) {
 
 Write-Host "== RMM Flix $Version =="
 New-Item -ItemType Directory -Force $Cache, $Out | Out-Null
-$Zip   = J $Out "RMMFlix-Portable.zip"
-$Setup = J $Out "RMMFlix-Setup.exe"
+$Zip   = J $Out "RMM-Flix-Portable.zip"
+$Setup = J $Out "RMM-Flix-Setup-$Version.exe"
 $Sums  = J $Out "SHA256SUMS.txt"
 $ArchivedTo = Protect-ExistingArtifacts @($Zip, $Setup, $Sums) $Out ([bool]$ArchiveExisting)
 
@@ -192,16 +168,18 @@ $hits = 0
 $lines = foreach ($l in [IO.File]::ReadAllLines($F.uoscconf, [Text.Encoding]::UTF8)) {
     if ($l -eq "autohide=no") { $hits++; "autohide=yes" }
     elseif ($l -like "controls=*") { $hits++; "controls=$UoscControls" }
+    elseif ($l -eq "color=") { $hits++; "color=foreground=e51414,foreground_text=ffffff,background=141414,background_text=ffffff,curtain=141414,match=e51414" }
     else { $l }
 }
-if ($hits -ne 2) { throw "uosc.conf layout changed ($hits overrides applied); review the overrides" }
+if ($hits -ne 3) { throw "uosc.conf layout changed ($hits overrides applied); review the overrides" }
 [IO.File]::WriteAllLines((J $App "config" "script-opts" "uosc.conf"), [string[]]$lines, (New-Object Text.UTF8Encoding $false))
 Copy-Item $F.thumbfast (J $App "config" "scripts" "thumbfast.lua")
 Copy-Item (J $Pkg "config" "mpv.conf"), (J $Pkg "config" "input.conf") (J $App "config")
 
 # RMM Flix player script and helper workers
 Copy-Item (J $Src "scripts" "dhakaflix.lua") (J $App "rmm-flix" "scripts")
-foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "img2bgra.cs") {
+Copy-Item (J $Src "scripts" "bridge.ps1") (J $App "rmm-flix" "scripts")
+foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "downloads.mjs", "img2bgra.cs") {
     Copy-Item (J $Src $f) (J $App "rmm-flix")
 }
 
@@ -253,40 +231,15 @@ if ($NoBuiltinTmdb) {
     Write-Host ("  built-in TMDB credentials verified with TMDB (from {0}{1}{2})" -f $TmdbSource, $(if ($TmdbToken) { '; read token' } else { '' }), $(if ($TmdbKey) { '; API key' } else { '' }))
 }
 function Obf([string]$s, [byte[]]$k) {
-    # (shared by the TMDB credentials and the default gateway below)
+    # Obfuscation for optional developer-supplied TMDB credentials only.
     $b = [Text.Encoding]::UTF8.GetBytes($s)
     $o = for ($i = 0; $i -lt $b.Length; $i++) { ($b[$i] -bxor $k[$i % $k.Length] -bxor (($i * 31) -band 0xFF)) }
     if ($o) { ($o | ForEach-Object { $_.ToString() }) -join ',' } else { '' }
 }
 $ObfKey = New-Object byte[] 32
-# ---- default gateway (pre-filled on the first-run screen; test builds only) ----------
-# The default gateway (pre-filled on the first-run screen) comes from DFX_DEFAULT_GATEWAY_URL or, if that is empty, the
-# gitignored packaging\secrets\gateway.local.env (DEFAULT_GATEWAY_URL=http://...), unless -NoDefaultGateway is given. It is
-# compiled into the launcher obfuscated (obfuscation is not secrecy: the address can be recovered from the package).
-# In every build the leak scan (step 5) checks that the address does not appear in plain text anywhere in the package,
-# and never prints it. Users can change the gateway, and keep several, in Settings.
-$GatewaySecretFile = J $Pkg "secrets" "gateway.local.env"
-$EnvGateway    = ([string]$env:DFX_DEFAULT_GATEWAY_URL).Trim()
-$SecretGateway = Read-GatewaySecretFile $GatewaySecretFile
-# Release artifacts must not contain a maintainer's private gateway; use -NoDefaultGateway.
-if ($NoDefaultGateway) {
-    Write-Host "  -NoDefaultGateway: no default gateway is compiled in"
-}
-$DefaultGateway = ""
-$GatewaySource = ""
-if (-not $NoDefaultGateway) {
-    if ($EnvGateway) { $DefaultGateway = $EnvGateway; $GatewaySource = "environment" }
-    elseif ($SecretGateway) { $DefaultGateway = $SecretGateway; $GatewaySource = "packaging\secrets\gateway.local.env" }
-}
-if ($DefaultGateway) {
-    if ($DefaultGateway -notmatch '^https?://[^\s/]+') { throw "DEFAULT_GATEWAY_URL must be an http:// or https:// address." }
-    if (-not $DefaultGateway.EndsWith('/')) { $DefaultGateway += '/' }
-    Write-Host "  default gateway compiled in (from $GatewaySource)"
-} else {
-    Write-Warning "No default gateway (DEFAULT_GATEWAY_URL): the first-run screen starts with an empty Gateway URL field."
-}
-# Leak-scan values for step 5: every known form of the private gateway from both sources, compiled in or not.
-$LeakGateways = @(Get-GatewayLeakValues @($EnvGateway, $SecretGateway, $DefaultGateway))
+# The fixed, public gateway is defined in the launcher and player sources. No environment
+# variable or local secret can replace it, including during a test build.
+$LeakGateways = @()
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($ObfKey)
 New-Item -ItemType Directory -Force $Work | Out-Null
 $BuiltinCs = J $Work "BuiltinTmdb.g.cs"
@@ -300,10 +253,6 @@ namespace $Ns { static class BuiltinTmdb {
     public static bool Available { get { return T.Length > 0 || A.Length > 0; } }
     public static string ReadToken { get { return D(T); } }
     public static string ApiKey { get { return D(A); } }
-}
-static class BuiltinGateway {
-    static readonly byte[] G = { $(Obf $DefaultGateway $ObfKey) };
-    public static string Url { get { return BuiltinTmdb.D(G); } }
 } }
 "@ | Set-Content -Encoding UTF8 $BuiltinCs
 
@@ -403,7 +352,6 @@ foreach ($file in @(Get-ChildItem $Stage -File -Filter *.exe) + @(Get-ChildItem 
 }
 if (Test-Path $BuiltinCs) { $bad.Add("the generated BuiltinTmdb.g.cs was not removed") }
 if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "  LEAK: $_" -ForegroundColor Red }; throw "Private data found in staged files." }
-if ($LeakGateways.Count -eq 0) { Write-Warning "No private gateway value was available to check (DFX_DEFAULT_GATEWAY_URL and the secrets file are empty)." }
 Write-Host ("  clean ({0} credential values and {1} gateway values checked)" -f $secrets.Count, $LeakGateways.Count)
 
 Write-Host "[6/7] portable zip"

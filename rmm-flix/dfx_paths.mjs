@@ -1,7 +1,7 @@
 // Shared paths + per-user configuration for the RMM Flix helper workers.
 // The packaged launcher sets DFX_DATA_DIR / DFX_CACHE_DIR (portable mode points
 // them at <app>\data). Without them (development) the original locations are used.
-// No gateway address is built in: it comes from config.json, written by the launcher's first-run setup.
+// This edition is locked to one gateway. Old config.json gateway values are ignored.
 // TMDB credentials: the user's own from config.json, else DFX_TMDB_READ_TOKEN / DFX_TMDB_API_KEY, which the
 // packaged launcher sets from its built-in credentials (environment only; never logged or written to disk).
 import fs from "node:fs";
@@ -14,6 +14,7 @@ export const DATA_DIR = envDir("DFX_DATA_DIR") || path.join(process.env.LOCALAPP
 export const CACHE_DIR = envDir("DFX_CACHE_DIR") || path.join(os.tmpdir(), "rmmflix_cache");
 export const CONFIG_PATH = path.join(DATA_DIR, "config.json");
 export const PACKAGED = !!process.env.DFX_PACKAGED;
+export const GATEWAY_URL = "http://172.16.50.4/";
 
 // Test isolation: test-only builds and the fixture tests set DFX_TEST_GUARD=1. Every helper then refuses to start
 // when its data or cache folder is (inside) a real installed data folder: %LOCALAPPDATA%\RMMFlix, or either previous
@@ -87,27 +88,6 @@ export function normalizeGatewayUrl(raw) {
   return s.endsWith("/") ? s : s + "/";
 }
 
-// config.json: "gatewayUrl" is the ACTIVE gateway (what the player, the launcher and every worker use); "gateways" is
-// the user's saved list [{ name, url }] (or plain URL strings) that Settings offers to switch between.
-export function parseGateways(list, active) {
-  const out = [];
-  const seen = new Set();
-  const add = (name, url) => {
-    const u = normalizeGatewayUrl(url);
-    if (!u || seen.has(u.toLowerCase())) return;
-    seen.add(u.toLowerCase());
-    out.push({ name: String(name || "").trim() || new URL(u).host, url: u });
-  };
-  if (Array.isArray(list)) {
-    for (const g of list) {
-      if (typeof g === "string") add("", g);
-      else if (g && typeof g === "object") add(g.name, g.url);
-    }
-  }
-  if (active) add("", active);   // the active gateway is always part of the list
-  return out;
-}
-
 export function loadConfig() {
   let c = {};
   try {
@@ -115,16 +95,17 @@ export function loadConfig() {
   } catch {
     c = {};
   }
-  const gatewayUrl = normalizeGatewayUrl(c.gatewayUrl);
+  const gatewayUrl = TEST_GUARD && envDir("RMM_FIXTURE_GATEWAY_URL")
+    ? normalizeGatewayUrl(envDir("RMM_FIXTURE_GATEWAY_URL")) : GATEWAY_URL;
   return {
     gatewayUrl,
-    gateways: parseGateways(c.gateways, gatewayUrl),
     tmdbReadToken: String(c.tmdbReadToken || "").trim() || envDir("DFX_TMDB_READ_TOKEN"),
     tmdbApiKey: String(c.tmdbApiKey || "").trim() || envDir("DFX_TMDB_API_KEY"),
+    tmdbEnabled: c.tmdbEnabled === true,
     // "folder" (default): the picture inside the media folder is the card art; TMDB only when a folder has none.
     // "tmdb": TMDB poster first, the folder picture as the fallback (the original behaviour).
-    posterSource: String(c.posterSource || "").trim().toLowerCase() === "tmdb" ? "tmdb" : "folder",
-    serverHosts: Array.isArray(c.serverHosts) ? c.serverHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean) : [],
+    posterSource: "folder",
+    serverHosts: [], // Never trust an old config to authorize hosts outside 172.16.50.x.
   };
 }
 

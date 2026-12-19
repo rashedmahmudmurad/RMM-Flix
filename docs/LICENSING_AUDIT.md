@@ -23,7 +23,7 @@ The upstream source repository links and the available commit references are not
 
 ## Build and metadata safeguards
 
-- Standard builds use `-NoBuiltinTmdb -NoDefaultGateway`; no shared TMDB key or private gateway is embedded.
+- Standard builds use `-NoBuiltinTmdb`; no shared TMDB key is embedded. The product's sole gateway is `http://172.16.50.4/`.
 - Preserve the notices and license files from `packaging/licenses/` when packaging or redistributing, together with `packaging/THIRD_PARTY_NOTICES.md`.
 - Keep the original Orbit Player author attribution and identify RMM Flix as a modified fork.
 - Before a public release, verify that the package excludes mpv and publish the package checksums. Bundling mpv in a future release requires the exact corresponding source bundle.
