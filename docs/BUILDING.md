@@ -32,6 +32,21 @@ The build stages everything in `packaging\out\work`, then scans the staged text
 files for private gateway addresses, local paths and the developer's own TMDB
 credentials. If anything is found, it fails.
 
+## UI debug logging
+
+For UI diagnostics, start the launcher from PowerShell in the installed or
+extracted app directory. The launcher passes these flags to its normal mpv run:
+
+```powershell
+.\RMMFlix.exe "--log-file=$env:TEMP\rmm-debug.log" --msg-level=all=v --script-opts=rmm-debug=yes
+```
+
+Debug input tracing is off by default. Reproduce the issue and look for
+`click`, `key`, and `action` lines in the log. Clicks report mpv's OSD size,
+the video output's client size as reported by mpv, draw size, DPI scale,
+scroll position, and the region that took the click. `ok` means the handler
+returned without a Lua exception, not that an asynchronous action succeeded.
+
 ## Test builds
 
 `-TestBuild` makes a test-only package in `packaging\out\testbuild` (staged in

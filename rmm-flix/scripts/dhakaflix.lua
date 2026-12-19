@@ -3620,8 +3620,58 @@ function H.move(dr, dc)
     render()
     if keep then local s = H.sel_hit() if s then H.open_popup(s, true) end end
 end
+H.debug_opts = { debug = false }
+require('mp.options').read_options(H.debug_opts, 'rmm')
+if H.debug_opts.debug then mp.msg.info('rmm debug enabled') end
+
+function H.debug_hit(name)
+    if H.debug_opts.debug and H.debug_click_trace then H.debug_click_trace.hit = name end
+end
+
+function H.debug_mouse(handler, mx, my)
+    if not H.debug_opts.debug then return handler(mx, my) end
+    local w, h = mp.get_osd_size()
+    local dims = mp.get_property_native('osd-dimensions') or {}
+    local drawn_w, drawn_h = get_osd_size()
+    local mode = active and view_mode or 'player'
+    local scroll = view_mode == 'home' and (H.lib_active and H.lrow0 or H.vscroll) or scroll_offset
+    local trace = { hit = 'none' }
+    H.debug_click_trace = trace
+    local ok, err = pcall(handler, mx, my)
+    H.debug_click_trace = nil
+    mp.msg.info(string.format(
+        'click x=%s y=%s osd=%sx%s window=%sx%s scroll=%s hit=%s view=%s osd-dimensions=%sx%s draw=%sx%s dpi=%s input-cursor=%s',
+        tostring(mx), tostring(my), tostring(w), tostring(h),
+        mp.get_property('osd-width', '?'), mp.get_property('osd-height', '?'), tostring(scroll), trace.hit, mode,
+        tostring(dims.w), tostring(dims.h), tostring(drawn_w), tostring(drawn_h),
+        mp.get_property('display-hidpi-scale', '?'), mp.get_property('input-cursor', '?')))
+    if trace.hit ~= 'none' or not ok then
+        mp.msg[ok and 'info' or 'error']('action=' .. trace.hit .. (ok and ' ok' or ' err'))
+    end
+    if not ok then error(err, 0) end
+end
+
+function H.bind_ui(register, key, name, handler, flags)
+    if H.debug_opts.debug and key ~= 'MBTN_LEFT' then
+        local original = handler
+        handler = function(event)
+            local kind = type(event) == 'table' and event.event or 'press'
+            -- Do not log typed characters, clipboard contents, or search text.
+            if key == 'ANY_UNICODE' and kind ~= 'down' and kind ~= 'repeat' and kind ~= 'press' then
+                return original(event)
+            end
+            mp.msg.info('key=' .. key .. ' binding=' .. name .. ' event=' .. tostring(kind))
+            local ok, err = pcall(original, event)
+            mp.msg[ok and 'info' or 'error']('action=' .. name .. (ok and ' ok' or ' err'))
+            if not ok then error(err, 0) end
+        end
+    end
+    return register(key, name, handler, flags)
+end
+
 function H.act(h)
     local a = h.act
+    H.debug_hit(a)
     if a == 'play' then H.activate(h.card)
     elseif a == 'details' then H.row = 0 render() local s = H.sel_hit() if s then H.open_popup(s, true) end
     elseif a == 'bookmark' then H.bookmark(h.card)
@@ -3667,7 +3717,11 @@ function H.click(x, y)
     if H.action then
         for k = #H.action_hits, 1, -1 do
             local b = H.action_hits[k]
-            if H.in_rect(x, y, b) then H.action_command(b.command) return end
+            if H.in_rect(x, y, b) then
+                H.debug_hit('dialog-' .. b.command:match('^[^:]+'))
+                H.action_command(b.command)
+                return
+            end
         end
         return
     end
@@ -3684,6 +3738,7 @@ function H.click(x, y)
     end
     local h = H.hit_card(x, y)
     if h then
+        H.debug_hit('card')
         local key = h.r .. ':' .. h.i
         if H.popup and H.popup.key == key then
             if H.popup.pinned then return H.activate(H.popup.card) end
@@ -4383,6 +4438,7 @@ function H.gw_click(mx, my)
     if not L or my < L.gy0 - 4 or mx < L.sw or (L.collapsed and H.lfly and mx < 220) then return end
     for _, c in ipairs(H.phits) do
         if c.r == -1 and H.in_rect(mx, my, c) and items[c.i] then
+            H.debug_hit('gateway-card')
             search_focused = false
             selected = c.i
             render()
@@ -4449,8 +4505,11 @@ function H.bind()
         'df-play-left', 'df-play-right', 'df-play-sleft', 'df-play-sright', 'df-play-up', 'df-play-down' }) do
         mp.remove_key_binding(n)
     end
-    local function B(k, n, f, rep) mp.add_forced_key_binding(k, n, f, rep and { repeatable = true } or nil) end
-    B('MBTN_LEFT', 'df-mouse-left', function() local mx, my = mp.get_mouse_pos() if mx then H.click(mx, my) end end)
+    local function B(k, n, f, rep) H.bind_ui(mp.add_forced_key_binding, k, n, f, rep and { repeatable = true } or nil) end
+    B('MBTN_LEFT', 'df-mouse-left', function()
+        local mx, my = mp.get_mouse_pos()
+        if mx then H.debug_mouse(H.click, mx, my) end
+    end)
     B('UP', 'df-up', function() H.move(-1, 0) end, true)
     B('DOWN', 'df-down', function() H.move(1, 0) end, true)
     B('LEFT', 'df-left', function() H.move(0, -1) end, true)
@@ -4501,7 +4560,7 @@ function H.bind()
     B('CTRL+r', 'df-refresh-posters', function() request_visible_posters(true) end)
     -- Ctrl+G = open the gateway (the original server folders, library style); in browsing Ctrl+G switches grid/list
     B('CTRL+g', 'df-grid-toggle', function() H.kill_popup() H.leave() load_folder(GATEWAY_URL, false) end)
-    mp.add_forced_key_binding('ANY_UNICODE', 'df-type', function(t)
+    H.bind_ui(mp.add_forced_key_binding, 'ANY_UNICODE', 'df-type', function(t)
         if not t or (t.event ~= 'down' and t.event ~= 'repeat' and t.event ~= 'press') then return end
         local ch = t.key_text or ''
         if ch == '' or ch:byte(1) < 32 or ch == ' ' then return end
@@ -4522,8 +4581,7 @@ function H.bind()
     end, { repeatable = true, complex = true })
 end
 
-local function handle_mouse_click()
-    local mx, my = mp.get_mouse_pos()
+local function handle_mouse_click(mx, my)
     local osd_w, osd_h = get_osd_size()
     if not mx or not my then return end
     if H.action then return H.click(mx, my) end
@@ -4540,6 +4598,7 @@ local function handle_mouse_click()
 
     if not active then
         if mx >= 20 and mx <= 210 and my >= 18 and my <= 56 then
+            H.debug_hit('playback-back')
             return_to_browse_from_playback()
         end
         return
@@ -4555,10 +4614,12 @@ local function handle_mouse_click()
     local set_x1, set_x2 = ref_x1 - 52, ref_x1 - 8
 
     if mx >= set_x1 and mx <= set_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-settings')
         H.open_settings()
         return
     end
     if mx >= ref_x1 and mx <= ref_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-refresh')
         if grid_mode then
             status_msg = "Refreshing posters..."
             render()
@@ -4567,20 +4628,24 @@ local function handle_mouse_click()
         return
     end
     if mx >= view_x1 and mx <= view_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-view')
         grid_mode = not grid_mode
         if not grid_mode then clear_poster_overlays() end
         render()
         return
     end
     if mx >= home_x1 and mx <= home_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-home')
         H.go_home()
         return
     end
     if mx >= bms_x1 and mx <= bms_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-my-list')
         toggle_bookmarks_view()
         return
     end
     if mx >= bm_x1 and mx <= bm_x2 and my >= 14 and my <= 46 then
+        H.debug_hit('browse-bookmark')
         toggle_bookmark_selected()
         return
     end
@@ -4589,20 +4654,25 @@ local function handle_mouse_click()
         if my >= 56 and my <= 104 then
             if confirm_clear_all then
                 if mx >= osd_w - pad - 252 and mx <= osd_w - pad - 102 and my >= 64 and my <= 96 then
+                    H.debug_hit('my-list-clear-confirm')
                     clear_all_bookmarks()
                 elseif mx >= osd_w - pad - 94 and mx <= osd_w - pad - 10 and my >= 64 and my <= 96 then
+                    H.debug_hit('my-list-clear-cancel')
                     confirm_clear_all = false
                     render()
                 end
                 return
             end
             if mx >= pad + 10 and mx <= pad + 104 and my >= 64 and my <= 96 then
+                H.debug_hit('my-list-back')
                 close_bookmarks()
                 return
             elseif mx >= osd_w - pad - 224 and mx <= osd_w - pad - 114 and my >= 64 and my <= 96 then
+                H.debug_hit('my-list-remove-selected')
                 if items[selected] then remove_bookmark_at(selected) end
                 return
             elseif mx >= osd_w - pad - 106 and mx <= osd_w - pad - 10 and my >= 64 and my <= 96 then
+                H.debug_hit('my-list-clear')
                 if #bookmarks > 0 then
                     confirm_clear_all = true
                     render()
@@ -4612,6 +4682,7 @@ local function handle_mouse_click()
             return
         end
     elseif mx >= pad and mx <= osd_w - pad and my >= 56 and my <= 104 then
+        H.debug_hit('browse-search-field')
         search_focused = true
         select_all = false
         caret_pos = #search_query
@@ -4629,14 +4700,24 @@ local function handle_mouse_click()
             local cx = layout.grid_x0 + col * (layout.card_w + layout.gap_x)
             local cy = layout.start_y + row * (layout.card_h + layout.gap_y)
             if mx >= cx and mx <= cx + layout.card_w and my >= cy and my <= cy + layout.card_h then
+                H.debug_hit('browse-card')
                 search_focused = false
                 selected = i
                 local icon_y = cy + 23 + layout.poster_h + 20
                 if (items[i].isMedia or items[i].isSub or items[i].isDir) and my >= icon_y and my <= icon_y + 22 then
-                    if mx >= cx + layout.card_w - 50 and mx < cx + layout.card_w - 27 then H.download({ kind = 'file', item = items[i] }) return end
-                    if mx >= cx + layout.card_w - 27 then H.copy_link({ kind = 'file', item = items[i] }) return end
+                    if mx >= cx + layout.card_w - 50 and mx < cx + layout.card_w - 27 then
+                        H.debug_hit('browse-card-download')
+                        H.download({ kind = 'file', item = items[i] })
+                        return
+                    end
+                    if mx >= cx + layout.card_w - 27 then
+                        H.debug_hit('browse-card-copy')
+                        H.copy_link({ kind = 'file', item = items[i] })
+                        return
+                    end
                 end
                 if mx >= cx + layout.card_w - 30 and my <= cy + 26 then
+                    H.debug_hit('browse-card-bookmark')
                     if view_mode == "bookmarks" then
                         remove_bookmark_at(i)
                     else
@@ -4656,11 +4737,21 @@ local function handle_mouse_click()
             local vis_idx = math.floor((my - start_y) / row_h) + 1
             local target = scroll_offset + vis_idx
             if target >= 1 and target <= #items then
+                H.debug_hit('browse-row')
                 if view_mode == 'browse' and (items[target].isMedia or items[target].isSub or items[target].isDir) then
-                    if mx >= osd_w - pad - 76 and mx < osd_w - pad - 43 then H.download({ kind = 'file', item = items[target] }) return end
-                    if mx >= osd_w - pad - 43 then H.copy_link({ kind = 'file', item = items[target] }) return end
+                    if mx >= osd_w - pad - 76 and mx < osd_w - pad - 43 then
+                        H.debug_hit('browse-row-download')
+                        H.download({ kind = 'file', item = items[target] })
+                        return
+                    end
+                    if mx >= osd_w - pad - 43 then
+                        H.debug_hit('browse-row-copy')
+                        H.copy_link({ kind = 'file', item = items[target] })
+                        return
+                    end
                 end
                 if view_mode == "bookmarks" and mx >= osd_w - pad - 90 and mx <= osd_w - pad - 10 then
+                    H.debug_hit('my-list-row-remove')
                     remove_bookmark_at(target)
                     return
                 end
@@ -4694,8 +4785,11 @@ function update_keybindings()
             mp.remove_key_binding(n)
         end
 
-        mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", handle_mouse_click)
-        mp.add_forced_key_binding("WHEEL_UP", "df-wheel-up", function()
+        mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", function()
+            local mx, my = mp.get_mouse_pos()
+            H.debug_mouse(handle_mouse_click, mx, my)
+        end)
+        H.bind_ui(mp.add_forced_key_binding, "WHEEL_UP", "df-wheel-up", function()
             if #items == 0 then return end
             if grid_mode then
                 local osd_w, osd_h = get_osd_size()
@@ -4706,7 +4800,7 @@ function update_keybindings()
             end
             render()
         end)
-        mp.add_forced_key_binding("WHEEL_DOWN", "df-wheel-down", function()
+        H.bind_ui(mp.add_forced_key_binding, "WHEEL_DOWN", "df-wheel-down", function()
             if #items == 0 then return end
             local osd_w, osd_h = get_osd_size()
             if grid_mode then
@@ -4720,7 +4814,7 @@ function update_keybindings()
             render()
         end)
 
-        mp.add_forced_key_binding("UP", "df-up", function()
+        H.bind_ui(mp.add_forced_key_binding, "UP", "df-up", function()
             if #items == 0 then return end
             if grid_mode then
                 local osd_w, osd_h = get_osd_size()
@@ -4733,7 +4827,7 @@ function update_keybindings()
             end
             render()
         end, { repeatable = true })
-        mp.add_forced_key_binding("DOWN", "df-down", function()
+        H.bind_ui(mp.add_forced_key_binding, "DOWN", "df-down", function()
             if #items == 0 then return end
             local osd_w, osd_h = get_osd_size()
             if grid_mode then
@@ -4751,7 +4845,7 @@ function update_keybindings()
             end
             render()
         end, { repeatable = true })
-        mp.add_forced_key_binding("LEFT", "df-left", function()
+        H.bind_ui(mp.add_forced_key_binding, "LEFT", "df-left", function()
             if view_mode == "browse" and search_focused and #search_query > 0 then
                 if caret_pos > 0 then
                     select_all = false
@@ -4766,7 +4860,7 @@ function update_keybindings()
                 render()
             end
         end, { repeatable = true })
-        mp.add_forced_key_binding("RIGHT", "df-right", function()
+        H.bind_ui(mp.add_forced_key_binding, "RIGHT", "df-right", function()
             if view_mode == "browse" and search_focused and #search_query > 0 then
                 if caret_pos < #search_query then
                     select_all = false
@@ -4781,50 +4875,50 @@ function update_keybindings()
                 render()
             end
         end, { repeatable = true })
-        mp.add_forced_key_binding("CTRL+h", "df-home", function()
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+h", "df-home", function()
             -- Ctrl+H = Home (the library/homepage), from gateway browsing, search and bookmarks alike
             H.kill_popup()
             H.go_home()
         end)
-        mp.add_forced_key_binding("CTRL+b", "df-bookmark-ctrl", toggle_bookmark_selected)
-        mp.add_forced_key_binding("CTRL+m", "df-bookmarks-view", toggle_bookmarks_view)
-        mp.add_forced_key_binding("CTRL+g", "df-grid-toggle", function()
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+b", "df-bookmark-ctrl", toggle_bookmark_selected)
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+m", "df-bookmarks-view", toggle_bookmarks_view)
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+g", "df-grid-toggle", function()
             grid_mode = not grid_mode
             if not grid_mode then clear_poster_overlays() end
             render()
         end)
-        mp.add_forced_key_binding("CTRL+r", "df-refresh-posters", function()
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+r", "df-refresh-posters", function()
             if grid_mode then
                 status_msg = "Refreshing posters..."
                 render()
                 request_visible_posters(true)
             end
         end)
-        mp.add_forced_key_binding("F2", "df-allrel", H.toggle_all)
-        mp.add_forced_key_binding("TAB", "df-tab", function()
+        H.bind_ui(mp.add_forced_key_binding, "F2", "df-allrel", H.toggle_all)
+        H.bind_ui(mp.add_forced_key_binding, "TAB", "df-tab", function()
             if view_mode == "browse" then
                 search_focused = not search_focused
                 render()
             end
         end)
-        mp.add_forced_key_binding("DEL", "df-del", function()
+        H.bind_ui(mp.add_forced_key_binding, "DEL", "df-del", function()
             if view_mode == "bookmarks" and items[selected] then
                 remove_bookmark_at(selected)
             end
         end)
-        mp.add_forced_key_binding("KP_DEL", "df-kp-del", function()
+        H.bind_ui(mp.add_forced_key_binding, "KP_DEL", "df-kp-del", function()
             if view_mode == "bookmarks" and items[selected] then
                 remove_bookmark_at(selected)
             end
         end)
-        mp.add_forced_key_binding("CTRL+a", "df-ctrla", function()
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+a", "df-ctrla", function()
             if view_mode == "browse" and search_focused and #search_query > 0 then
                 select_all = true
                 caret_pos = #search_query
                 render()
             end
         end)
-        mp.add_forced_key_binding("CTRL+v", "df-ctrlv", function()
+        H.bind_ui(mp.add_forced_key_binding, "CTRL+v", "df-ctrlv", function()
             if view_mode == "browse" and search_focused then
                 local clip = mp.get_property("clipboard/text") or ""
                 clip = clip:gsub("[\r\n]+", " ")
@@ -4840,7 +4934,7 @@ function update_keybindings()
                 end
             end
         end)
-        mp.add_forced_key_binding("ENTER", "df-enter", function()
+        H.bind_ui(mp.add_forced_key_binding, "ENTER", "df-enter", function()
             if view_mode == "browse" and H.popup then H.activate(H.popup.card) return end
             if view_mode == "bookmarks" and confirm_clear_all then
                 clear_all_bookmarks()
@@ -4848,7 +4942,7 @@ function update_keybindings()
             end
             activate_item(items[selected])
         end)
-        mp.add_forced_key_binding("BS", "df-back", function()
+        H.bind_ui(mp.add_forced_key_binding, "BS", "df-back", function()
             if view_mode == "bookmarks" then
                 if confirm_clear_all then
                     confirm_clear_all = false
@@ -4884,7 +4978,7 @@ function update_keybindings()
                 H.go_home()
             end
         end, { repeatable = true })
-        mp.add_forced_key_binding("ESC", "df-esc", function()
+        H.bind_ui(mp.add_forced_key_binding, "ESC", "df-esc", function()
             if H.action then H.action_close() return end
             -- fullscreen chosen during playback carries over to browsing; Esc leaves it first
             if mp.get_property_bool("fullscreen") then mp.set_property_bool("fullscreen", false) return end
@@ -4910,7 +5004,7 @@ function update_keybindings()
                 render()
             end
         end)
-        mp.add_forced_key_binding("/", "df-search", function()
+        H.bind_ui(mp.add_forced_key_binding, "/", "df-search", function()
             if view_mode == "bookmarks" then
                 close_bookmarks()
             end
@@ -4918,7 +5012,7 @@ function update_keybindings()
             caret_pos = #search_query
             render()
         end)
-        mp.add_forced_key_binding("ANY_UNICODE", "df-type", function(table_arg)
+        H.bind_ui(mp.add_forced_key_binding, "ANY_UNICODE", "df-type", function(table_arg)
         if not table_arg or (table_arg.event ~= "down" and table_arg.event ~= "repeat" and table_arg.event ~= "press") then return end
             local ch = table_arg and table_arg.key_text or ""
             if ch == "" or ch:byte(1) < 32 then return end
@@ -4983,13 +5077,13 @@ function update_keybindings()
         }) do
             mp.remove_key_binding(name)
         end
-        mp.add_forced_key_binding("BS", "df-play-back", return_to_browse_from_playback)
+        H.bind_ui(mp.add_forced_key_binding, "BS", "df-play-back", return_to_browse_from_playback)
         -- Enter toggles fullscreen during playback (the global enter-fullscreen.lua binds the
         -- invalid key name "RETURN", which mpv rejects; it is left untouched)
-        mp.add_key_binding("ENTER", "df-play-enter", function()
+        H.bind_ui(mp.add_key_binding, "ENTER", "df-play-enter", function()
             mp.set_property_bool("fullscreen", not mp.get_property_bool("fullscreen"))
         end)
-        mp.add_key_binding("ESC", "df-play-esc", function()
+        H.bind_ui(mp.add_key_binding, "ESC", "df-play-esc", function()
             if mp.get_property_bool("fullscreen") then
                 mp.set_property_bool("fullscreen", false)
             else
@@ -4998,7 +5092,7 @@ function update_keybindings()
         end)
         -- Player-owned playback keys (do not depend on a user's personal input.conf):
         -- Left/Right 5 s, Shift+Left/Right 30 s, Up/Down volume 5
-        local function PB(k, n, f) mp.add_forced_key_binding(k, n, f, { repeatable = true }) end
+        local function PB(k, n, f) H.bind_ui(mp.add_forced_key_binding, k, n, f, { repeatable = true }) end
         local function seek_by(s)
             -- exact: keyframe snapping turns a 5 s step into ~10 s on many encodes
             mp.commandv("seek", tostring(s), "relative+exact")
@@ -5015,9 +5109,9 @@ function update_keybindings()
         PB("UP", "df-play-up", function() vol_by(5) end)
         PB("DOWN", "df-play-down", function() vol_by(-5) end)
         -- series: next / previous queued episode of the same season; Home starts the video over
-        mp.add_forced_key_binding("N", "df-play-next", function() H.series_step(1) end)
-        mp.add_forced_key_binding("P", "df-play-prev", function() H.series_step(-1) end)
-        mp.add_forced_key_binding("HOME", "df-play-home", function() mp.commandv("seek", "0", "absolute+exact") end)
+        H.bind_ui(mp.add_forced_key_binding, "N", "df-play-next", function() H.series_step(1) end)
+        H.bind_ui(mp.add_forced_key_binding, "P", "df-play-prev", function() H.series_step(-1) end)
+        H.bind_ui(mp.add_forced_key_binding, "HOME", "df-play-home", function() mp.commandv("seek", "0", "absolute+exact") end)
     end
 end
 
@@ -5042,7 +5136,13 @@ mp.observe_property("mouse-pos", "native", function(_, pos)
     if over_back ~= hovering_back_btn then
         hovering_back_btn = over_back
         if over_back then
-            mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", return_to_browse_from_playback)
+            mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", function()
+                local mx, my = mp.get_mouse_pos()
+                H.debug_mouse(function()
+                    H.debug_hit('playback-back')
+                    return_to_browse_from_playback()
+                end, mx, my)
+            end)
         else
             mp.remove_key_binding("df-mouse-left")
         end
@@ -5064,7 +5164,7 @@ mp.observe_property("mouse-pos", "native", function(_, pos)
     end
 end)
 
-mp.add_key_binding("g", "df-toggle", function()
+H.bind_ui(mp.add_key_binding, "g", "df-toggle", function()
     active = not active
     sync_uosc()
     update_keybindings()
@@ -5312,7 +5412,7 @@ mp.add_periodic_timer(0.5, function()
     H.prompt_ov:update()
     if not H.prompt_on then
         H.prompt_on = true
-        mp.add_forced_key_binding('c', 'df-next-cancel', function()
+        H.bind_ui(mp.add_forced_key_binding, 'c', 'df-next-cancel', function()
             H.next_cancel = true
             mp.set_property('keep-open', 'always')
             H.prompt_hide()
