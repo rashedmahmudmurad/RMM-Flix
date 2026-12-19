@@ -1,6 +1,6 @@
 # RMM Flix
 
-RMM Flix is a Windows media player for h5ai-style HTTP media gateways. It indexes folders for browsing and search, then plays media using the bundled mpv engine.
+RMM Flix is a Windows media player for h5ai-style HTTP media gateways. It indexes folders for browsing and search, then plays media using mpv downloaded directly from its upstream distributor on first run.
 
 <!-- Screenshot: replace with a current RMM Flix screenshot before publishing. -->
 
@@ -16,7 +16,7 @@ RMM Flix is a Windows media player for h5ai-style HTTP media gateways. It indexe
 
 The current local build outputs are `packaging/out/RMMFlix-Setup.exe` and `packaging/out/RMMFlix-Portable.zip` (when generated). Verify downloads with `packaging/out/SHA256SUMS.txt`.
 
-Install with the setup executable, or extract the portable ZIP to a writable folder and run `RMMFlix.exe`. On first launch, enter your own media gateway URL in Settings and use **Test connection**. The gateway is not configured by default. Windows may show SmartScreen for unsigned builds.
+Install with the setup executable, or extract the portable ZIP to a writable folder and run `RMMFlix.exe`. On first launch, enter your own media gateway URL in Settings and use **Test connection**. When prompted, allow RMM Flix to fetch the pinned mpv archive and 7-Zip extractor directly from their upstream distributors; the app checks their SHA-256 values before using them. The gateway is not configured by default. Windows may show SmartScreen for unsigned builds.
 
 ## Build from source
 
@@ -32,4 +32,4 @@ RMM Flix is a modified fork of the Orbit Player project, originally created by M
 
 The project is licensed under GPL-3.0-or-later; see [LICENSE](LICENSE). Third-party components retain their own licenses; see [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md) and [docs/LICENSING_AUDIT.md](docs/LICENSING_AUDIT.md).
 
-**Distribution note:** the pinned upstream Windows mpv archive does not include the complete corresponding source for all statically linked dependencies. Obtain and bundle that complete source before redistributing the executable publicly. The RMM Flix source repository is [rashedmahmudmurad/RMM-Flix](https://github.com/rashedmahmudmurad/RMM-Flix).
+**Distribution note:** mpv is not included in the RMM Flix downloads. The pinned upstream Windows mpv archive does not include the complete corresponding source for all statically linked dependencies, so do not redistribute that archive or its extracted binaries as part of RMM Flix without resolving the source requirement. The RMM Flix source repository is [rashedmahmudmurad/RMM-Flix](https://github.com/rashedmahmudmurad/RMM-Flix).

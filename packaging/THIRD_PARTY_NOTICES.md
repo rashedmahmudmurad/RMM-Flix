@@ -1,11 +1,11 @@
 # RMM Flix - Third-party notices
 
-RMM Flix bundles the following unmodified third-party components. Their
+RMM Flix bundles the third-party components described below, except mpv. Their
 licence texts are in the `licenses` folder next to this file.
 
 ## mpv (media player engine)
 
-- Files: `app\mpv\mpv.exe`, `app\mpv\mpv.com`, `app\mpv\mpv\fonts.conf`
+- Files: **not bundled** in the installer or portable ZIP. On first run, with the user's consent, RMM Flix downloads the pinned archive directly from the upstream distributor into the user's local data folder, verifies its SHA-256, and extracts it there using `7zr.exe` downloaded directly from [7-Zip](https://www.7-zip.org/download.html) and verified against SHA-256 `256feca8e274e5da655e2a284fabafd9f554365eb164862089dacd4e8276d282`. Neither binary is redistributed by RMM Flix.
 - Version: shinchiro x86_64 Windows build released 2026-12-10, mpv commit
   `afd386480c27e8556e9fdef503a9ca82ab754d4f`, FFmpeg commit
   `a08586ab61540afbf523538f6896af8969a22483`. FFmpeg and other libraries are
@@ -16,7 +16,7 @@ licence texts are in the `licenses` folder next to this file.
   `licenses\mpv-LICENSE.GPL.txt`, `licenses\mpv-LICENSE.LGPL.txt`). FFmpeg in
   this build is configured with `--enable-gpl --enable-version3` and without
   `--enable-nonfree` (recipe `packages/ffmpeg.cmake`), so
-  `mpv.exe` as distributed is licensed under the GNU GPL version 3 or later
+  the upstream `mpv.exe` is licensed under the GNU GPL version 3 or later
   (`licenses\GPL-3.0.txt`).
 - Binary source: https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x86_64-20261210-git-afd386480c.7z
   (SHA-256 `f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a`),
@@ -26,10 +26,10 @@ licence texts are in the `licenses` folder next to this file.
   FFmpeg https://github.com/FFmpeg/FFmpeg/tree/a08586ab61540afbf523538f6896af8969a22483;
   build recipe https://github.com/shinchiro/mpv-winbuild-cmake/tree/75033c1e5b207aee88d0c44a5839331ba64dfb5d.
   The upstream release provides the binary, not a complete corresponding-source
-  bundle for all statically linked dependencies. Before public redistribution,
-  include a complete source bundle for the exact build (including dependencies
-  and build scripts) or use a binary whose distributor supplies one; these links
-  are provenance and source references, not a substitute for that release bundle.
+  bundle for all statically linked dependencies. RMM Flix therefore does not
+  redistribute that binary. These links document provenance, not a complete
+  corresponding-source bundle. Do not add mpv to a RMM Flix release without
+  first resolving its corresponding-source requirements.
 - No `d3dcompiler` DLL is redistributed; Windows 10/11 already include `d3dcompiler_47.dll`.
 
 ## uosc (on-screen controls)

@@ -4,7 +4,7 @@
     packaging\out\RMMFlix-Setup.exe     (Inno Setup installer)
     packaging\out\RMMFlix-Portable.zip  (extract and run)
 .DESCRIPTION
-  Every third-party download is pinned by URL and SHA-256 and cached in
+  Every bundled third-party download is pinned by URL and SHA-256 and cached in
   packaging\.cache. Nothing personal is packaged as text (no gateway address,
   TMDB credentials, cookies or local paths); a leak scan fails the build if any
   are found in the staged files. This build contains no built-in TMDB credentials
@@ -161,24 +161,15 @@ $ArchivedTo = Protect-ExistingArtifacts @($Zip, $Setup, $Sums) $Out ([bool]$Arch
 
 Write-Host "[1/7] third-party components (pinned)"
 $F = @{}
-foreach ($k in $Pins.Keys) { $F[$k] = Get-Pinned $Pins[$k] }
+foreach ($k in $Pins.Keys) { if ($k -ne 'mpv') { $F[$k] = Get-Pinned $Pins[$k] } }
 
 Write-Host "[2/7] staging"
 if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
-foreach ($d in (J $App "mpv" "mpv"), (J $App "node"), (J $App "rmm-flix" "scripts"), (J $App "config" "scripts"), (J $App "config" "script-opts"), (J $Stage "licenses")) {
+foreach ($d in (J $App "node"), (J $App "rmm-flix" "scripts"), (J $App "config" "scripts"), (J $App "config" "script-opts"), (J $Stage "licenses")) {
     New-Item -ItemType Directory -Force $d | Out-Null
 }
 
-# mpv (self-built with the shinchiro recipe). No d3dcompiler DLL is shipped: Windows 10/11 include d3dcompiler_47.
-$mx = J $Work "mpv-extract"
-New-Item -ItemType Directory -Force $mx | Out-Null
-$sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
-if ($sevenZip) { & $sevenZip.Source x -y "-o$mx" $F.mpv | Out-Null }
-else { & (J $env:SystemRoot "System32" "tar.exe") -xf $F.mpv -C $mx }
-if ($LASTEXITCODE -ne 0) { throw "could not extract $($F.mpv)" }
-Copy-Item (J $mx "mpv.exe"), (J $mx "mpv.com") (J $App "mpv")
-Copy-Item (J $mx "mpv" "fonts.conf") (J $App "mpv" "mpv")
-$Icon = J $mx "installer" "mpv-icon.ico"   # fallback only; replaced by the generated brand icon below
+# mpv is not bundled. The launcher fetches the pinned archive directly from upstream on first use.
 
 # Node.js runtime for the helper workers (node.exe + its licence only)
 $z = [IO.Compression.ZipFile]::OpenRead($F.node)
@@ -321,7 +312,8 @@ $Csc = J $env:WINDIR "Microsoft.NET" "Framework64" "v4.0.30319" "csc.exe"
 $BrandIcon = J $Work "app-icon.ico"
 & $Csc /nologo /optimize+ /target:exe /r:System.Drawing.dll "/out:$(J $Work 'makeicon.exe')" (J $Pkg "launcher" "MakeIcon.cs")
 if ($LASTEXITCODE -eq 0) { & (J $Work 'makeicon.exe') $BrandIcon }
-if ($LASTEXITCODE -eq 0 -and (Test-Path $BrandIcon)) { $Icon = $BrandIcon } else { Write-Warning "brand icon generation failed; using mpv's icon" }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $BrandIcon)) { throw "brand icon generation failed" }
+$Icon = $BrandIcon
 if (-not (Test-Path $Csc)) { throw "C# compiler from .NET Framework 4.x not found: $Csc" }
 & $Csc /nologo /optimize+ /target:exe "/out:$(J $App 'rmm-flix' 'img2bgra.exe')" (J $Src "img2bgra.cs")
 if ($LASTEXITCODE -ne 0) { throw "img2bgra build failed" }

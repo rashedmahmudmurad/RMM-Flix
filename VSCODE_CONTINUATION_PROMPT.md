@@ -10,6 +10,6 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0 -NoB
 
 Run the Node, Lua parity, and search-core checks after code changes. Preserve old artifacts and use the build script's `-ArchiveExisting` option when output names collide.
 
-Before publishing any executable publicly, resolve the mpv corresponding-source blocker in [docs/LICENSING_AUDIT.md](docs/LICENSING_AUDIT.md). The source bundle for the pinned mpv and all statically linked dependencies is not currently available. Do not create a public release until it is included.
+Public packages exclude mpv and the launcher fetches it directly from the upstream distributor on first use. Do not add mpv to any RMM Flix release asset until the complete matching corresponding source is bundled; see [docs/LICENSING_AUDIT.md](docs/LICENSING_AUDIT.md).
 
 The RMM Flix repository URL is https://github.com/rashedmahmudmurad/RMM-Flix. Original Orbit Player attribution is retained in the About window, while its source repository link points to the RMM Flix fork.

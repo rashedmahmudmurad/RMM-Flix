@@ -63,6 +63,17 @@ jobs:
           } else {
             .\packaging\build.ps1 -Version "${{ github.event.inputs.version }}" -NoBuiltinTmdb -NoDefaultGateway
           }
-      # Do not publish package artifacts until the complete corresponding source
-      # for the pinned mpv binary and its statically linked dependencies is bundled.
-      # See docs/LICENSING_AUDIT.md.
+      - name: Confirm mpv is not bundled
+        shell: powershell
+        run: |
+          if (Test-Path packaging/out/work/RMMFlix/app/mpv/mpv.exe) { throw "mpv must not be bundled" }
+          if (Test-Path packaging/out/work/portable/RMMFlix-Portable/app/mpv/mpv.exe) { throw "mpv must not be bundled" }
+      - name: Upload mpv-free packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: RMMFlix-${{ github.event.inputs.version || 'ci' }}
+          path: |
+            packaging/out/RMMFlix-Setup.exe
+            packaging/out/RMMFlix-Portable.zip
+            packaging/out/SHA256SUMS.txt
+          retention-days: 14

@@ -2,7 +2,8 @@
 // - first-run / Settings dialog for the user's own gateway (TMDB uses built-in credentials; an advanced
 //   Settings section lets authorised users replace them)
 // - installed vs portable data location (portable.flag next to the exe)
-// - environment for the bundled player Lua script and Node helper workers
+// - environment for the player Lua script and Node helper workers
+// - verified, on-demand mpv download from the upstream distributor (mpv is not bundled)
 // - Windows job object so helper processes never outlive the player
 // Compiled with the C# compiler included in .NET Framework 4.x (see packaging/build.ps1).
 using System;
@@ -13,6 +14,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -1239,6 +1241,120 @@ namespace RMMFlix
         }
     }
 
+    static class MpvRuntime
+    {
+        const string ArchiveUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x86_64-20261210-git-afd386480c.7z";
+        const string ArchiveSha256 = "F91B579ECBBF620C7DCD4DE100E5A79589FB5EA224E9D2E95C78C792D5EEA63A";
+        const string ExtractorUrl = "https://www.7-zip.org/a/7zr.exe";
+        const string ExtractorSha256 = "256FECA8E274E5DA655E2A284FABAFD9F554365EB164862089DACD4E8276D282";
+        const string VersionDir = "mpv-20261210-afd386480c";
+
+        static bool Complete(string dir)
+        {
+            return File.Exists(Path.Combine(dir, "mpv.exe")) && File.Exists(Path.Combine(dir, "mpv.com")) &&
+                File.Exists(Path.Combine(dir, "mpv", "fonts.conf"));
+        }
+
+        static void Download(string target)
+        {
+            string baseDir = Path.GetDirectoryName(target);
+            string staging = target + ".staging";
+            string archive = Path.Combine(baseDir, VersionDir + ".7z.part");
+            string extractor = Path.Combine(baseDir, "7zr.exe");
+            Directory.CreateDirectory(baseDir);
+            if (Directory.Exists(target)) Directory.Delete(target, true);
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            if (File.Exists(archive)) File.Delete(archive);
+            try
+            {
+                using (WebClient client = new WebClient()) client.DownloadFile(ArchiveUrl, archive);
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream input = File.OpenRead(archive))
+                {
+                    string actual = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+                    if (!string.Equals(actual, ArchiveSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The mpv download failed SHA-256 verification.");
+                }
+                using (WebClient client = new WebClient()) client.DownloadFile(ExtractorUrl, extractor);
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream input = File.OpenRead(extractor))
+                {
+                    string actual = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+                    if (!string.Equals(actual, ExtractorSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The 7-Zip extractor failed SHA-256 verification.");
+                }
+                Directory.CreateDirectory(staging);
+                ProcessStartInfo psi = new ProcessStartInfo(extractor, "x -y -o\"" + staging + "\" \"" + archive + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    p.WaitForExit();
+                    if (p.ExitCode != 0) throw new InvalidDataException("7-Zip could not extract the verified mpv archive.");
+                }
+                if (!Complete(staging)) throw new InvalidDataException("The verified mpv archive is missing required files.");
+                Directory.Move(staging, target);
+            }
+            finally
+            {
+                if (File.Exists(archive)) File.Delete(archive);
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            }
+        }
+
+        public static string Ensure()
+        {
+            string target = Path.Combine(Paths.Data, "mpv-runtime", VersionDir);
+            if (Complete(target)) return target;
+            string message = "RMM Flix needs mpv to play videos. mpv is not included in this installer.\r\n\r\n" +
+                "Download the pinned Windows build directly from its upstream distributor now (about 42 MB)? " +
+                "RMM Flix will verify it and the upstream 7-Zip extractor by SHA-256 before using them.\r\n\r\n" + ArchiveUrl;
+            if (MessageBox.Show(message, "Install mpv for RMM Flix", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes)
+                return null;
+            Form progress = new Form();
+            progress.Text = "Preparing mpv for RMM Flix";
+            progress.Width = 520;
+            progress.Height = 145;
+            progress.StartPosition = FormStartPosition.CenterScreen;
+            progress.FormBorderStyle = FormBorderStyle.FixedDialog;
+            progress.MaximizeBox = false;
+            progress.MinimizeBox = false;
+            Label label = new Label();
+            label.Text = "Downloading and verifying mpv from upstream. Please wait...";
+            label.AutoSize = true;
+            label.Location = new Point(20, 20);
+            progress.Controls.Add(label);
+            ProgressBar bar = new ProgressBar();
+            bar.Style = ProgressBarStyle.Marquee;
+            bar.Location = new Point(20, 53);
+            bar.Width = 465;
+            progress.Controls.Add(bar);
+            bool done = false;
+            string error = null;
+            progress.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (!done) e.Cancel = true; };
+            progress.Shown += delegate
+            {
+                Thread worker = new Thread(new ThreadStart(delegate()
+                {
+                    try { Download(target); }
+                    catch (Exception ex) { error = ex.Message; }
+                    progress.BeginInvoke((MethodInvoker)delegate { done = true; progress.Close(); });
+                }));
+                worker.IsBackground = true;
+                worker.Start();
+            };
+            Application.Run(progress);
+            progress.Dispose();
+            if (error != null)
+            {
+                MessageBox.Show("Could not prepare mpv:\r\n" + error + "\r\n\r\nTry again when online.",
+                    "RMM Flix", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return null;
+            }
+            return Complete(target) ? target : null;
+        }
+    }
+
     static class Runner
     {
         static readonly List<Process> Helpers = new List<Process>();
@@ -1257,15 +1373,12 @@ namespace RMMFlix
 
         public static int Run(List<string> passThrough)
         {
-            string mpvDir = Path.Combine(Paths.App, "mpv");
-            string mpvExe = Path.Combine(mpvDir, "mpv.exe");
-            string mpvCom = Path.Combine(mpvDir, "mpv.com");
             string nodeDir = Path.Combine(Paths.App, "node");
             string nodeExe = Path.Combine(nodeDir, "node.exe");
             string dfDir = Path.Combine(Paths.App, "rmm-flix");
             string confDir = Path.Combine(Paths.App, "config");
             string[] required = {
-                mpvExe, mpvCom, nodeExe,
+                nodeExe,
                 Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "tmdb_worker.mjs"),
                 Path.Combine(confDir, "mpv.conf"), Path.Combine(confDir, "scripts", "uosc", "main.lua")
             };
@@ -1292,6 +1405,11 @@ namespace RMMFlix
                      (Paths.Portable ? NL + NL + "Extract the portable package to a writable folder (not Program Files)." : ""));
                 return 3;
             }
+
+            string mpvDir = MpvRuntime.Ensure();
+            if (mpvDir == null) return 2;
+            string mpvExe = Path.Combine(mpvDir, "mpv.exe");
+            string mpvCom = Path.Combine(mpvDir, "mpv.com");
 
             Log.Rotate("launcher.log");
             Log.Write("launcher.log", "start " + BuildInfo.Version + (Paths.Portable ? " portable" : " installed") + " app=" + Paths.Root + " data=" + Paths.Data);

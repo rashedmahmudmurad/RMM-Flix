@@ -11,9 +11,10 @@ The build produces `packaging\out\RMMFlix-Setup.exe`,
 - `curl.exe` and `tar.exe` (built into Windows 10/11). 7-Zip is used instead of `tar` if it is on PATH.
 - Inno Setup 6.3 or newer (https://jrsoftware.org/isdl.php), only for the installer
 
-No Node.js, Visual Studio or mpv source build is needed: mpv, Node.js, uosc and
+No Node.js, Visual Studio or mpv source build is needed: Node.js, uosc and
 thumbfast are downloaded from their official releases, pinned by URL and SHA-256
-in `packaging\build.ps1`, and cached in `packaging\.cache`.
+in `packaging\build.ps1`, and cached in `packaging\.cache`. mpv is not bundled;
+the launcher offers to download its pinned archive from upstream on first run.
 
 ## Build
 
@@ -76,12 +77,16 @@ authorization and accept that exposure risk.
 ```
 RMMFlix.exe          launcher (setup dialog, data location, process lifetime)
 README.txt, THIRD_PARTY_NOTICES.txt, licenses\
-app\mpv\                   mpv.exe, mpv.com (self-built with the shinchiro recipe)
 app\node\                  node.exe
 app\rmm-flix\              player Lua script, helper workers (*.mjs), img2bgra.exe
 app\config\                mpv config dir: mpv.conf, input.conf, uosc, thumbfast
 portable.flag              portable zip only
 ```
+
+At first run, the user may approve direct downloads of the pinned mpv archive
+from shinchiro's upstream release and `7zr.exe` from 7-Zip. Both SHA-256 values are
+checked before extraction into the user's RMM Flix data folder. The installer
+and ZIP do not contain either binary.
 
 ## Updating a pinned component
 
@@ -94,16 +99,17 @@ listed by <https://mpv.io/installation/>:
 `https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x86_64-20261210-git-afd386480c.7z`.
 Its expected SHA-256 is
 `f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a`.
-The script always verifies the hash. The upstream release does not bundle all
-corresponding source for statically linked dependencies; obtain and package that
-complete source before public redistribution. See `packaging\\THIRD_PARTY_NOTICES.md`.
+The launcher verifies this hash before using the upstream download. The upstream
+release does not bundle all corresponding source for statically linked
+dependencies; do not include that binary in RMM Flix release assets until its
+matching source bundle is available. See `packaging/THIRD_PARTY_NOTICES.md`.
 
 ## GitHub Actions
 
 `.github/workflows/build-windows.yml` builds both packages on `windows-latest`
 when started manually (*Actions > Build Windows packages > Run workflow*) or on
 pull requests that touch the player or packaging. It uploads them as workflow
-artifacts only; it never creates a release.
+artifacts only when the binary-redistribution audit permits it; it never creates a release.
 
 ## Release checklist (manual, needs approval)
 
@@ -118,6 +124,6 @@ closes or crashes. Each test counts requests on both the fake server and the wor
    setup, playback, upgrade from the previous version, uninstall with Keep and
    with Delete; portable extract/run/delete). Never release a `-TestBuild` or
    `-NoBuiltinTmdb` package.
-3. Obtain and include the complete corresponding source archive for the exact mpv binary and every static dependency before public redistribution.
+3. Confirm the public packages do not contain mpv. If they do, obtain and include the complete corresponding source archive for the exact mpv binary and every static dependency before redistribution.
 4. `SHA256SUMS.txt` is published with the packages.
 5. Confirm a fresh install has no private gateway or shared TMDB credentials and documents that TMDB is opt-in with user-supplied keys.
