@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Package version (e.g. 0.1.0)"
+        description: "Package version (e.g. 0.2.0)"
         required: true
-        default: "0.1.0"
+        default: "0.2.0"
   pull_request:
     paths:
       - "rmm-flix/**"
@@ -25,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Syntax-check workers
@@ -38,15 +38,16 @@ jobs:
           pip install lupa
           python tests/lua_parity.py
           python tests/search_core.py
+          python tests/lua_syntax.py
 
   build:
     needs: test
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache pinned downloads
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packaging/.cache
           key: pinned-${{ hashFiles('packaging/build.ps1') }}
@@ -54,14 +55,11 @@ jobs:
         run: choco install innosetup --no-progress -y
       - name: Build packages
         shell: powershell
-        env:
-          DFX_MPV_URL: ${{ vars.MPV_URL }}
-          DFX_MPV_SHA256: ${{ vars.MPV_SHA256 }}
         run: |
           if ("${{ github.event_name }}" -eq "pull_request") {
-            .\packaging\build.ps1 -Version "0.0.0-ci" -NoBuiltinTmdb -NoDefaultGateway
+            .\packaging\build.ps1 -Version "0.0.0-ci" -NoBuiltinTmdb
           } else {
-            .\packaging\build.ps1 -Version "${{ github.event.inputs.version }}" -NoBuiltinTmdb -NoDefaultGateway
+            .\packaging\build.ps1 -Version "${{ github.event.inputs.version }}" -NoBuiltinTmdb
           }
       - name: Confirm mpv is not bundled
         shell: powershell
@@ -69,11 +67,11 @@ jobs:
           if (Test-Path packaging/out/work/RMMFlix/app/mpv/mpv.exe) { throw "mpv must not be bundled" }
           if (Test-Path packaging/out/work/portable/RMMFlix-Portable/app/mpv/mpv.exe) { throw "mpv must not be bundled" }
       - name: Upload mpv-free packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: RMMFlix-${{ github.event.inputs.version || 'ci' }}
           path: |
-            packaging/out/RMMFlix-Setup.exe
-            packaging/out/RMMFlix-Portable.zip
+            packaging/out/RMM-Flix-Setup.exe
+            packaging/out/RMM-Flix-Portable.zip
             packaging/out/SHA256SUMS.txt
           retention-days: 14

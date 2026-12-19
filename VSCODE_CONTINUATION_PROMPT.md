@@ -5,7 +5,7 @@ The RMM Flix rebrand has been selected and applied. The active project is in `rm
 Standard packages should be built without shared TMDB credentials or a maintainer gateway:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0 -NoBuiltinTmdb -NoDefaultGateway
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0 -NoBuiltinTmdb
 ```
 
 Run the Node, Lua parity, and search-core checks after code changes. Preserve old artifacts and use the build script's `-ArchiveExisting` option when output names collide.

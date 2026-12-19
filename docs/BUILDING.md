@@ -1,7 +1,7 @@
 # Building the Windows packages
 
-The build produces `packaging\out\RMMFlix-Setup.exe`,
-`packaging\out\RMMFlix-Portable.zip` and `packaging\out\SHA256SUMS.txt`.
+The build produces `packaging\out\RMM-Flix-Setup.exe`,
+`packaging\out\RMM-Flix-Portable.zip` and `packaging\out\SHA256SUMS.txt`.
 
 ## Prerequisites (all free)
 
@@ -19,9 +19,9 @@ the launcher offers to download its pinned archive from upstream on first run.
 ## Build
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0 -NoBuiltinTmdb -NoDefaultGateway
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0 -NoBuiltinTmdb
 # portable zip only:
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.0 -SkipInstaller -NoBuiltinTmdb -NoDefaultGateway
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0 -SkipInstaller -NoBuiltinTmdb
 # explicit Inno Setup compiler:
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 # test-only package (see Test builds below; never release it):
@@ -52,8 +52,7 @@ credentials. If anything is found, it fails.
 Release builds clear `DFX_TEST_GUARD` and the indexer's `DFX_INDEX_*` test
 settings at launch. `-NoBuiltinTmdb` is suitable for release: it embeds no
 shared TMDB secret, so gateway folder art remains available and TMDB metadata
-requires each user to provide their own credentials in Settings. `-NoDefaultGateway`
-ensures no maintainer-specific gateway is embedded. Test packages must never be released.
+requires each user to provide their own credentials in Settings and enable the optional TMDB switch. The gateway is fixed at `http://172.16.50.4/`; no gateway build setting is needed. Test packages must never be released.
 
 ## Built-in TMDB credentials
 

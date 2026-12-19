@@ -40,7 +40,7 @@
   #define AppIdGuid "{{8F4A2C61-3B7E-4D19-A6C5-2E9B1D7F4A03}"
   #define LegacyAppName "Orbit Player Test"
 #else
-  #define AppIdGuid "{{11D323C4-8237-4F50-B2E2-495546FFA12A}"
+  #define AppIdGuid "{{C792B958-92A3-4E88-AC17-271CC6A2896B}"
   #define LegacyAppName "Orbit Player"
 #endif
 
@@ -65,7 +65,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir={#OutDir}
-OutputBaseFilename=RMMFlix-Setup
+OutputBaseFilename=RMM-Flix-Setup
 #ifdef IconFile
 SetupIconFile={#IconFile}
 #endif
