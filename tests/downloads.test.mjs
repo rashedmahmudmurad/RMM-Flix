@@ -57,7 +57,7 @@ test("fake gateway supports download, pause, resume, cancel, and no overwrite", 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}/movie.mkv`;
-  const manager = new DownloadManager(tmp, { fixture: true });
+  const manager = new DownloadManager(tmp, { fixture: true, curl: process.platform === "win32" ? "curl.exe" : "curl" });
   const timer = setInterval(() => manager.tick(), 50);
   const wait = async (condition) => {
     const end = Date.now() + 12000;
