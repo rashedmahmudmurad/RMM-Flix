@@ -1092,6 +1092,10 @@ render = function()
                 "{\\an7\\pos(%d,%d)\\fs11\\b0\\c%s}%s",
                 cx + 8, py + ph + 22, sub_color, ass_escape(truncate(sub_line, card_sub_max))
             ))
+            if it.isMedia or it.isSub or it.isDir then
+                table.insert(lines, H.txt(cx + layout.card_w - 47, py + ph + 20, 18, '&HFFFFFF&', '↓', true))
+                table.insert(lines, H.txt(cx + layout.card_w - 25, py + ph + 20, 18, '&HFFFFFF&', '⧉', true))
+            end
         end
 
         for id = ov_id + 1, 41 do
@@ -1160,6 +1164,9 @@ render = function()
             if view_mode == "bookmarks" then
                 table.insert(lines, ass_rect(osd_w - pad - 90, y + 8, osd_w - pad - 10, y + row_h - 12, "&H2E222A&", "&H00&"))
                 table.insert(lines, string.format("{\\an7\\pos(%d,%d)\\fs12\\b1\\c&HFF99AA&}✕ Remove", osd_w - pad - 78, y + 13))
+            elseif it.isMedia or it.isSub or it.isDir then
+                table.insert(lines, H.txt(osd_w - pad - 70, y + 9, 18, '&HFFFFFF&', '↓', true))
+                table.insert(lines, H.txt(osd_w - pad - 38, y + 9, 18, '&HFFFFFF&', '⧉', true))
             end
         end
     end
@@ -2706,7 +2713,7 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         if mr ~= '' then o[#o + 1] = H.txt(x + L.pw, my + 1, 10, '&H7EB4E8&', ass_escape(mr), true, nil, 9) end
         if H.card_dual(c) then H.dual_pill(o, x, my + 23, 10) end
         if sel or hov then
-            local iy = py + L.ph - 30
+            local iy = py + L.ph + 68
             o[#o + 1] = H.rrect(x + 4, iy - 4, x + L.pw - 4, iy + 29, 6, '&H141414&', '30')
             local icons = { { '▶', 'play' }, { '+', 'bookmark' }, { '↓', 'download' }, { '⧉', 'copy' } }
             for ii, icon in ipairs(icons) do
@@ -4624,6 +4631,11 @@ local function handle_mouse_click()
             if mx >= cx and mx <= cx + layout.card_w and my >= cy and my <= cy + layout.card_h then
                 search_focused = false
                 selected = i
+                local icon_y = cy + 23 + layout.poster_h + 20
+                if (items[i].isMedia or items[i].isSub or items[i].isDir) and my >= icon_y and my <= icon_y + 22 then
+                    if mx >= cx + layout.card_w - 50 and mx < cx + layout.card_w - 27 then H.download({ kind = 'file', item = items[i] }) return end
+                    if mx >= cx + layout.card_w - 27 then H.copy_link({ kind = 'file', item = items[i] }) return end
+                end
                 if mx >= cx + layout.card_w - 30 and my <= cy + 26 then
                     if view_mode == "bookmarks" then
                         remove_bookmark_at(i)
@@ -4644,6 +4656,10 @@ local function handle_mouse_click()
             local vis_idx = math.floor((my - start_y) / row_h) + 1
             local target = scroll_offset + vis_idx
             if target >= 1 and target <= #items then
+                if view_mode == 'browse' and (items[target].isMedia or items[target].isSub or items[target].isDir) then
+                    if mx >= osd_w - pad - 76 and mx < osd_w - pad - 43 then H.download({ kind = 'file', item = items[target] }) return end
+                    if mx >= osd_w - pad - 43 then H.copy_link({ kind = 'file', item = items[target] }) return end
+                end
                 if view_mode == "bookmarks" and mx >= osd_w - pad - 90 and mx <= osd_w - pad - 10 then
                     remove_bookmark_at(target)
                     return
@@ -5202,7 +5218,7 @@ function H.fetch_async(url, cb)
     end)
 end
 function H.auto_subtitles(cur)
-    if not cur or USER_CONFIG.subLang == 'off' then return end
+    if not cur or USER_CONFIG.subLang == 'off' or (H.trk_saved and H.trk_saved.s) then return end
     local folder = cur.url:match('^(.*/)[^/]+$')
     if not folder then return end
     H.fetch_async(folder, function(html)
