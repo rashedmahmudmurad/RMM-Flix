@@ -16,7 +16,7 @@ local BOOKMARK_PATH = BOOKMARK_DIR .. "\\bookmarks.json"
 local BRAND = "RMM"
 local APP_NAME = "RMM Flix"
 
--- Per-user configuration (written by the launcher's first-run setup). No gateway is built in.
+-- Per-user configuration. The gateway is fixed; old saved addresses are ignored.
 local function read_user_config()
     local f = io.open(BOOKMARK_DIR .. "\\config.json", "rb")
     if not f then return {} end
@@ -47,7 +47,7 @@ local function normalize_gateway(g)
     if g:sub(-1) ~= "/" then g = g .. "/" end
     return g
 end
-local GATEWAY_URL = normalize_gateway(USER_CONFIG.gatewayUrl)
+local GATEWAY_URL = "http://172.16.50.4/"
 -- Per-gateway folders, same rules as gatewayKey() in dfx_paths.mjs: lower case; scheme dropped ("https_" prefix for
 -- https); every run of characters other than a-z 0-9 . - becomes "_"; leading/trailing . _ - trimmed; at most 80
 -- characters. http://192.168.1.10/ -> 192.168.1.10. Index: cache\indexes\<key>\ , homepage: home\<key>\ (H.HOME_DIR).
@@ -67,11 +67,7 @@ mp.msg.verbose("gateway key: " .. GW_KEY .. " index: " .. TSV_PATH)
 -- indexer_tsv.mjs; no address is built in.
 local GW_HOST = (GATEWAY_URL:match("^https?://([^/:]+)") or ""):lower()
 local SERVER_HOSTS = {}
-if type(USER_CONFIG.serverHosts) == "table" then
-    for _, h in ipairs(USER_CONFIG.serverHosts) do
-        if type(h) == "string" and h:match("%S") then SERVER_HOSTS[h:lower():match("^%s*(.-)%s*$")] = true end
-    end
-end
+-- Configured host overrides are intentionally ignored in the one-gateway edition.
 local function is_server_host(h)
     h = (h or ""):lower()
     if h == "" or GW_HOST == "" then return false end
@@ -3175,8 +3171,7 @@ end
 H.CFG_FILE = BOOKMARK_DIR .. '/config.json'
 function H.cfg_sig(c)
     local function s(v) return type(v) == 'string' and v:match('^%s*(.-)%s*$') or '' end
-    local g = normalize_gateway(c.gatewayUrl)
-    return g .. '\n' .. s(c.tmdbReadToken) .. '\n' .. s(c.tmdbApiKey)
+    return GATEWAY_URL .. '\n' .. s(c.tmdbReadToken) .. '\n' .. s(c.tmdbApiKey)
 end
 H.cfg_base = H.cfg_sig(USER_CONFIG)
 H.cfg_mtime = (utils.file_info(H.CFG_FILE) or {}).mtime
@@ -3266,6 +3261,16 @@ function H.retry()
     end)
 end
 function H.draw_net_panel(L, o)
+    local cxm, cy = math.floor(L.w / 2), math.floor(L.h / 2)
+    o[#o + 1] = ass_rect(0, 0, L.w, L.h, '&H141414&', '&H00&')
+    o[#o + 1] = H.txt(cxm, cy - 76, 25, '&HFFFFFF&', 'Cannot reach 172.16.50.4. Connect to the network and press R to retry', true, nil, 8)
+    if H.net_note then o[#o + 1] = H.txt(cxm, cy - 28, 14, '&HCCCCCC&', H.net_note, true, nil, 8) end
+    local bw, by1 = 190, cy + 24
+    local rx1 = cxm - math.floor(bw / 2)
+    o[#o + 1] = ass_rect(rx1, by1, rx1 + bw, by1 + 42, '&H2718C9&', '&H00&')
+    o[#o + 1] = H.txt(cxm, by1 + 10, 16, '&HFFFFFF&', H.net_busy and 'Checking...' or 'Retry  [R]', true, nil, 8)
+    H.hits[#H.hits + 1] = { rx1, by1, rx1 + bw, by1 + 42, act = 'retry' }
+    do return end
     local url = H.net_err or GATEWAY_URL
     local pw2 = math.min(700, L.w - 2 * L.pad)
     local px1 = math.floor((L.w - pw2) / 2)

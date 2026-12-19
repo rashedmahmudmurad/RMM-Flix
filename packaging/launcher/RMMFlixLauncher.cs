@@ -22,6 +22,11 @@ using System.Windows.Forms;
 
 namespace RMMFlix
 {
+    static class GatewayPolicy
+    {
+        public const string Url = "http://172.16.50.4/";
+    }
+
     static class Paths
     {
         public static string Root, App, Data, Cache, Logs, ConfigFile;
@@ -136,6 +141,13 @@ namespace RMMFlix
             Dictionary<string, object> d = TryRead(Paths.ConfigFile, out err);
             if (d != null)
             {
+                if (Get(d, "gatewayUrl") != GatewayPolicy.Url || d.ContainsKey("gateways") || d.ContainsKey("serverHosts"))
+                {
+                    d["gatewayUrl"] = GatewayPolicy.Url;
+                    d.Remove("gateways");
+                    d.Remove("serverHosts");
+                    try { Save(d); } catch (Exception ex) { Log.Write("launcher.log", "could not rewrite legacy gateway setting: " + ex.Message); }
+                }
                 // installs from before backups were kept get one now
                 if (!File.Exists(BackupFile) && Get(d, "gatewayUrl").Length > 0) { try { File.Copy(Paths.ConfigFile, BackupFile); } catch { } }
                 state = State.Ok;
@@ -155,12 +167,16 @@ namespace RMMFlix
             }
             string berr;
             Dictionary<string, object> b = TryRead(BackupFile, out berr);
-            if (b != null && Get(b, "gatewayUrl").Length > 0 && KeptCopy != null)
+            if (b != null && KeptCopy != null)
             {
                 try
                 {
                     File.Copy(BackupFile, Paths.ConfigFile, true);
                     Log.Write("launcher.log", "config.json restored from config.json.bak");
+                    b["gatewayUrl"] = GatewayPolicy.Url;
+                    b.Remove("gateways");
+                    b.Remove("serverHosts");
+                    try { Save(b); } catch (Exception ex) { Log.Write("launcher.log", "could not rewrite recovered gateway setting: " + ex.Message); }
                     state = State.Recovered;
                     return b;
                 }
@@ -182,7 +198,9 @@ namespace RMMFlix
         // an empty gateway address is refused.
         public static void Save(Dictionary<string, object> c)
         {
-            if (Get(c, "gatewayUrl").Length == 0) throw new InvalidOperationException("An empty gateway address is never saved.");
+            c["gatewayUrl"] = GatewayPolicy.Url;
+            c.Remove("gateways");
+            c.Remove("serverHosts");
             Dictionary<string, object> o = new Dictionary<string, object>();
             foreach (KeyValuePair<string, object> kv in c)
             {
@@ -228,53 +246,6 @@ namespace RMMFlix
             return r;
         }
 
-        // Saved gateways: config.json "gateways" is a list of { "name", "url" } (plain strings are accepted too) that the
-        // Settings dialog offers to switch between. "gatewayUrl" stays the ONE active gateway everything else uses, and
-        // it is always part of the list.
-        public static List<string> Gateways(Dictionary<string, object> c)
-        {
-            List<string> list = new List<string>();
-            object v;
-            if (c.TryGetValue("gateways", out v) && v != null && !(v is string) && v is System.Collections.IEnumerable)
-            {
-                foreach (object o in (System.Collections.IEnumerable)v)
-                {
-                    string u = null;
-                    Dictionary<string, object> d = o as Dictionary<string, object>;
-                    if (d != null)
-                    {
-                        object uo;
-                        if (d.TryGetValue("url", out uo) && uo != null) u = Convert.ToString(uo);
-                    }
-                    else if (o is string) u = (string)o;
-                    u = NormalizeUrl(u);
-                    if (!string.IsNullOrEmpty(u) && !ContainsUrl(list, u)) list.Add(u);
-                }
-            }
-            string active = NormalizeUrl(Get(c, "gatewayUrl"));
-            if (!string.IsNullOrEmpty(active) && !ContainsUrl(list, active)) list.Add(active);
-            return list;
-        }
-
-        public static bool ContainsUrl(List<string> list, string u)
-        {
-            foreach (string x in list) if (string.Equals(x, u, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
-
-        public static void SetGateways(Dictionary<string, object> c, List<string> urls)
-        {
-            List<Dictionary<string, object>> o = new List<Dictionary<string, object>>();
-            foreach (string u in urls)
-            {
-                if (o.Count >= 25) break;
-                Dictionary<string, object> d = new Dictionary<string, object>();
-                d["name"] = new Uri(u).Host;
-                d["url"] = u;
-                o.Add(d);
-            }
-            c["gateways"] = o;
-        }
     }
 
     // TMDB credentials: the user's own (config.json, set in Settings > Advanced) win; otherwise the built-in
@@ -377,9 +348,7 @@ namespace RMMFlix
         static readonly Color ErrorFg = Color.FromArgb(255, 120, 120);
 
         readonly Dictionary<string, object> cfg;
-        readonly ComboBox gateway;
         readonly TextBox token, apiKey;
-        readonly Button forgetBtn;
         readonly Label status, tmdbState;
         readonly Button testBtn, saveBtn, aboutBtn, cancelBtn;
         readonly CheckBox advToggle;
@@ -394,7 +363,7 @@ namespace RMMFlix
         public bool Saved;
         readonly bool firstRun;
 
-        // firstRun: the gateway-only screen of a fresh install. TMDB credentials are managed in Settings only.
+        // firstRun: shows the fixed gateway and optional connection test. TMDB keys are managed in Settings.
         public SetupForm(Dictionary<string, object> cfg, bool alreadyRunning, bool firstRun)
         {
             this.cfg = cfg;
@@ -413,49 +382,8 @@ namespace RMMFlix
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             int x = 24, w = 532, y = 20;
-            Lbl("Connect to your media gateway", x, y, w, 32, new Font("Segoe UI Semibold", 15F), Fg); y += 40;
-            Lbl("Enter the address of your h5ai media gateway. Posters and movie details from TMDB work automatically. Your settings stay on this PC" + (Paths.Portable ? " in the portable data folder." : "."), x, y, w, 40, null, Muted); y += 48;
-            Lbl("Gateway URL", x, y, w, 20, null, Fg); y += 22;
-            // a fresh install is pre-filled with the default gateway compiled into this build (if any)
-            string savedGw = UserConfig.Get(cfg, "gatewayUrl"), builtinGw = BuiltinGateway.Url.Trim();
-            // editable drop-down: pick a saved gateway or type a new address (it is added to the saved list on Save)
-            gateway = new ComboBox();
-            gateway.Location = new Point(x, y);
-            gateway.Width = w - 100;
-            gateway.DropDownStyle = ComboBoxStyle.DropDown;
-            gateway.FlatStyle = FlatStyle.Flat;
-            gateway.BackColor = FieldBg;
-            gateway.ForeColor = Fg;
-            Controls.Add(gateway);
-            foreach (string gwItem in UserConfig.Gateways(cfg)) gateway.Items.Add(gwItem);
-            string builtinNorm = UserConfig.NormalizeUrl(builtinGw);
-            if (!string.IsNullOrEmpty(builtinNorm) && !UserConfig.ContainsUrl(UserConfig.Gateways(cfg), builtinNorm)) gateway.Items.Add(builtinNorm);
-            gateway.Text = savedGw.Length > 0 ? savedGw : builtinGw;
-            forgetBtn = Btn("Remove", x + w - 92, y - 3, 92, false);
-            forgetBtn.Height = 28;
-            forgetBtn.Click += delegate
-            {
-                string gwU = UserConfig.NormalizeUrl(gateway.Text);
-                if (string.IsNullOrEmpty(gwU)) return;
-                string gwActive = UserConfig.NormalizeUrl(UserConfig.Get(cfg, "gatewayUrl"));
-                if (string.Equals(gwU, gwActive, StringComparison.OrdinalIgnoreCase))
-                {
-                    status.ForeColor = ErrorFg;
-                    status.Text = "This gateway is in use. Pick another one and save, then you can remove it.";
-                    return;
-                }
-                List<string> gwSaved = UserConfig.Gateways(cfg);
-                gwSaved.RemoveAll(delegate (string gwX) { return string.Equals(gwX, gwU, StringComparison.OrdinalIgnoreCase); });
-                UserConfig.SetGateways(cfg, gwSaved);
-                for (int gwI = gateway.Items.Count - 1; gwI >= 0; gwI--)
-                    if (string.Equals(Convert.ToString(gateway.Items[gwI]), gwU, StringComparison.OrdinalIgnoreCase)) gateway.Items.RemoveAt(gwI);
-                gateway.Text = gwActive;
-                status.ForeColor = Muted;
-                status.Text = "Removed from the saved list (applies when you press Save).";
-            };
-            y += 30;
-            Lbl(savedGw.Length == 0 && builtinGw.Length > 0 ? "Pre-filled with the default gateway. Pick a saved one or type a new address." : "Pick a saved gateway or type a new address, e.g. http://192.168.0.10/",
-                x, y, w, 18, null, Muted); y += 30;
+            Lbl("RMM Flix network", x, y, w, 32, new Font("Segoe UI Semibold", 15F), Fg); y += 40;
+            Lbl("This edition works only with " + GatewayPolicy.Url + ". Connect to that network before launching. Your settings stay on this PC" + (Paths.Portable ? " in the portable data folder." : "."), x, y, w, 52, null, Muted); y += 62;
 
             // Playback: preferred audio and subtitle language (config.json audioLang / subLang, read by the player
             // for the next file without a restart) and whether manually picked tracks are remembered. Not shown on
@@ -527,7 +455,7 @@ namespace RMMFlix
             y += 34;
             advBottom = y;
 
-            status = Lbl(alreadyRunning ? "The player is running. When you save a changed gateway or TMDB setting, it restarts with it. Audio and subtitle choices apply from the next video." : "", x, y, w, 66, null, Muted);
+            status = Lbl(alreadyRunning ? "The player is running. TMDB changes restart it; audio and subtitle choices apply from the next video." : "", x, y, w, 66, null, Muted);
 
             testBtn = Btn("Test connection", x, y, 150, false);
             testBtn.Click += delegate { RunTest(); };
@@ -646,7 +574,7 @@ namespace RMMFlix
 
         void RunTest()
         {
-            string url = UserConfig.NormalizeUrl(gateway.Text);
+            string url = GatewayPolicy.Url;
             // what saving would use: typed values, else the kept user credentials, else the built-in ones
             string tok = token.Text.Trim(), key = apiKey.Text.Trim(), src = "your credentials";
             if (tok.Length == 0 && key.Length == 0)
@@ -666,16 +594,7 @@ namespace RMMFlix
 
         void DoSave()
         {
-            string url = UserConfig.NormalizeUrl(gateway.Text);
-            if (string.IsNullOrEmpty(url))
-            {
-                status.ForeColor = ErrorFg;
-                status.Text = "Enter a valid gateway address that starts with http:// or https://.";
-                gateway.Focus();
-                return;
-            }
-            cfg["gatewayUrl"] = url;
-            UserConfig.SetGateways(cfg, UserConfig.Gateways(cfg));   // the active gateway joins the saved list
+            cfg["gatewayUrl"] = GatewayPolicy.Url;
             // Working credentials are never overwritten with empty values: an empty field keeps the saved value,
             // unless the user explicitly chose "Use the built-in credentials".
             string nt = token.Text.Trim(), nk = apiKey.Text.Trim();
@@ -1727,7 +1646,7 @@ namespace RMMFlix
                 }
                 UserConfig.State state;
                 Dictionary<string, object> cfg = UserConfig.Load(out state);
-                bool configured = UserConfig.Get(cfg, "gatewayUrl").Length > 0;
+                bool configured = state != UserConfig.State.Missing;
                 if (state == UserConfig.State.Unreadable)
                 {
                     // never the first-run screen, and never overwritten without asking (a copy is kept)

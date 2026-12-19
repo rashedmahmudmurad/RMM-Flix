@@ -41,7 +41,7 @@ test("indexer builds the catalog from a portal address ending in /index.html", a
   try {
     const r = await new Promise((resolve) => {
       const p = spawn(process.execPath, [indexer, "--once"], {
-        env: { PATH: process.env.PATH, DFX_DATA_DIR: path.join(tmp, "data"), DFX_CACHE_DIR: path.join(tmp, "cache"), DFX_INDEX_STANDALONE: "1" },
+        env: { PATH: process.env.PATH, DFX_DATA_DIR: path.join(tmp, "data"), DFX_CACHE_DIR: path.join(tmp, "cache"), DFX_INDEX_STANDALONE: "1", DFX_TEST_GUARD: "1", RMM_FIXTURE_GATEWAY_URL: `http://127.0.0.1:${port}/index.html` },
       });
       let stderr = "";
       p.stderr.on("data", (d) => { stderr += d; });
