@@ -18,9 +18,23 @@ test("download URL, filename, and destination guards", () => {
   assert.equal(allowedUrl("http://user:pass@172.16.50.7/movie.mkv"), false);
   assert.equal(sanitizeFilename("../CON:bad<>.mkv  "), "__CON_bad__.mkv");
   assert.equal(sanitizeFilename("CON.mkv"), "_CON.mkv");
+  assert.equal(sanitizeFilename("বাংলা & ' É.mp4"), "বাংলা & ' É.mp4");
   assert.equal(sanitizeFilename("a".repeat(200) + ".mp4").length, 150);
   assert.equal(path.dirname(safeDestination(tmp, "../movie.mkv")), tmp);
   assert.equal(path.dirname(safeDestination(tmp, "C:\\Windows\\movie.mkv")), tmp);
+});
+
+test("long duplicate names still receive a unique suffix", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rmm-long-name-"));
+  try {
+    const manager = new DownloadManager(path.join(dir, "state"));
+    const name = "a".repeat(147) + ".mkv";
+    const one = manager.enqueue({ url: "http://172.16.50.7/a.mkv", name, folder: dir });
+    const two = manager.enqueue({ url: "http://172.16.50.7/a.mkv", name, folder: dir });
+    assert.notEqual(one.destination, two.destination);
+    assert.match(two.name, / \(2\)\.mkv$/);
+    assert.ok(two.name.length <= 150);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("fake gateway supports download, pause, resume, cancel, and no overwrite", async () => {

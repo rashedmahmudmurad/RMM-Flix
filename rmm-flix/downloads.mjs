@@ -53,8 +53,11 @@ function uniqueDestination(folder, name, held = []) {
   const ext = path.extname(original);
   const stem = original.slice(0, original.length - ext.length);
   let dest = original;
-  for (let n = 2; fs.existsSync(dest) || fs.existsSync(dest + ".part") || held.includes(dest); n++)
-    dest = safeDestination(folder, path.basename(stem + ` (${n})` + ext));
+  for (let n = 2; fs.existsSync(dest) || fs.existsSync(dest + ".part") || held.includes(dest); n++) {
+    const suffix = ` (${n})`;
+    const shortStem = path.basename(stem).slice(0, Math.max(1, 150 - ext.length - suffix.length)).replace(/[. ]+$/g, "");
+    dest = safeDestination(folder, shortStem + suffix + ext);
+  }
   return dest;
 }
 
