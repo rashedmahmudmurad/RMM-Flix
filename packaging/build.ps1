@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds the RMM Flix Windows packages:
-    packaging\out\RMM-Flix-Setup.exe     (Inno Setup installer)
+    packaging\out\RMM-Flix-Setup-<version>.exe (Inno Setup installer)
     packaging\out\RMM-Flix-Portable.zip  (extract and run)
 .DESCRIPTION
   Every bundled third-party download is pinned by URL and SHA-256 and cached in
@@ -12,11 +12,11 @@
   Existing artifacts in the output folder are never overwritten or deleted: the
   build stops, unless -ArchiveExisting moves them to out\archive\<time>\ first.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0
+  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.1
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.2.0",
+    [string]$Version = "0.1.1",
     [switch]$SkipInstaller,
     [string]$Iscc = "",
     [string]$CacheDir = "",
@@ -80,8 +80,9 @@ $Work  = J $Out "work"
 $Stage = J $Work "RMMFlix"
 $App   = J $Stage "app"
 
-$NumVer = [regex]::Match($Version, '^\d+\.\d+\.\d+').Value
-if (-not $NumVer) { throw "Invalid -Version '$Version' (expected e.g. 0.2.0 or 0.2.0-beta.1)" }
+$versionMatch = [regex]::Match($Version, '\A([0-9]+\.[0-9]+\.[0-9]+)(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?\z')
+if (-not $versionMatch.Success) { throw "Invalid -Version '$Version' (expected e.g. 0.1.1 or 0.1.1-beta.1)" }
+$NumVer = $versionMatch.Groups[1].Value
 
 # ---- pinned third-party components ------------------------------------------
 $Pins = [ordered]@{
@@ -130,7 +131,7 @@ function Get-Pinned($p) {
 Write-Host "== RMM Flix $Version =="
 New-Item -ItemType Directory -Force $Cache, $Out | Out-Null
 $Zip   = J $Out "RMM-Flix-Portable.zip"
-$Setup = J $Out "RMM-Flix-Setup.exe"
+$Setup = J $Out "RMM-Flix-Setup-$Version.exe"
 $Sums  = J $Out "SHA256SUMS.txt"
 $ArchivedTo = Protect-ExistingArtifacts @($Zip, $Setup, $Sums) $Out ([bool]$ArchiveExisting)
 

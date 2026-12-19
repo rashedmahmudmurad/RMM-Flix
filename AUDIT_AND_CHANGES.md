@@ -14,6 +14,6 @@ Node, Lua parity, and search-core checks have passed during local work. Windows 
 
 The RMM Flix installer and portable ZIP **do not bundle mpv**. On first run, the launcher fetches a pinned archive directly from the upstream distributor and checks its SHA-256. Do not repack that mpv binary into the RMM Flix release without resolving the corresponding-source requirement; details are in [docs/LICENSING_AUDIT.md](docs/LICENSING_AUDIT.md).
 
-This workspace is a Git checkout on the local `release/0.2.0` branch, with the `origin` remote pointing at `https://github.com/rashedmahmudmurad/RMM-Flix.git`. No v0.2.0 push, tag, or release has been attempted; the owner requested approval before those steps.
+The updated 0.1.1 build is on the local `release/0.1.1` branch and has not been published. The previous `v0.1.1` tag is unchanged.
 
 The original Orbit Player authorship and attribution are retained in About and the project documentation. Legacy Orbit Player/SamOnline references in migration and compatibility code are intentional.

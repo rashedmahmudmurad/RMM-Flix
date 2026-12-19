@@ -1,6 +1,6 @@
 # Building the Windows packages
 
-The build produces `packaging\out\RMM-Flix-Setup.exe`,
+The build produces `packaging\out\RMM-Flix-Setup-<version>.exe`,
 `packaging\out\RMM-Flix-Portable.zip` and `packaging\out\SHA256SUMS.txt`.
 
 ## Prerequisites (all free)
@@ -19,13 +19,13 @@ the launcher offers to download its pinned archive from upstream on first run.
 ## Build
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0 -NoBuiltinTmdb
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.1 -NoBuiltinTmdb
 # portable zip only:
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0 -SkipInstaller -NoBuiltinTmdb
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.1 -SkipInstaller -NoBuiltinTmdb
 # explicit Inno Setup compiler:
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 # test-only package (see Test builds below; never release it):
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.2.0-test.1 -TestBuild -NoBuiltinTmdb
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.1-test.1 -TestBuild -NoBuiltinTmdb
 ```
 
 The build stages everything in `packaging\out\work`, then scans the staged text

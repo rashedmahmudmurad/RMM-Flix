@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — 2026-12-20
+## 0.1.1 — 2026-12-20
 
 - Locked the Windows player to `http://172.16.50.4/` and migrated legacy saved gateway settings.
 - Added a dark featured-home layout with horizontal rows, My List, card actions, and a full-screen offline retry state.

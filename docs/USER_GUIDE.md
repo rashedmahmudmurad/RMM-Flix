@@ -7,9 +7,9 @@ search, and plays everything natively in mpv.
 Requirements: Windows 10 (1809) or Windows 11, 64-bit, and network access to
 your gateway. Nothing else is needed: mpv, uosc, thumbfast and Node.js are bundled.
 
-## Install (RMMFlix-Setup.exe)
+## Install (RMM-Flix-Setup-<version>.exe)
 
-1. Run `RMMFlix-Setup.exe`. By default it installs for the current user
+1. Run `RMM-Flix-Setup-0.1.1.exe` for version 0.1.1. By default it installs for the current user
    only (no administrator prompt); choose "Install for all users" if you prefer.
 2. Leave "Create a desktop shortcut" ticked if you want one.
 3. Start Menu entries: **RMM Flix**, **RMM Flix Settings**,
