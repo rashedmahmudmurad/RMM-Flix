@@ -178,9 +178,10 @@ Copy-Item (J $Pkg "config" "mpv.conf"), (J $Pkg "config" "input.conf") (J $App "
 
 # RMM Flix player script and helper workers
 Copy-Item (J $Src "scripts" "dhakaflix.lua") (J $App "rmm-flix" "scripts")
+Copy-Item (J $Src "scripts" "ui_pixels.lua") (J $App "rmm-flix" "scripts")
 Copy-Item (J $Src "scripts" "bridge.ps1") (J $App "rmm-flix" "scripts")
 Copy-Item (J $Src "scripts" "download-folder.ps1") (J $App "rmm-flix" "scripts")
-foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "browse.mjs", "clipboard.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "downloads.mjs", "img2bgra.cs") {
+foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "browse.mjs", "clipboard.mjs", "pixel_raster.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "downloads.mjs", "img2bgra.cs") {
     Copy-Item (J $Src $f) (J $App "rmm-flix")
 }
 

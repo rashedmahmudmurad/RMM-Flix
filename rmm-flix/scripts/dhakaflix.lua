@@ -466,7 +466,9 @@ local function truncate(s, max_len)
     return s:sub(1, cut) .. ".."
 end
 
+local H
 local function get_osd_size()
+    if H and H.logical_size then return H.logical_size() end
     local dims = mp.get_property_native("osd-dimensions")
     if dims and dims.w and dims.w > 100 and dims.h and dims.h > 100 then
         return dims.w, dims.h
@@ -500,6 +502,7 @@ local function clear_poster_overlays()
 end
 
 local function set_poster_overlay(id, x, y, bgra_path, w, h)
+    x,y=H.pixel(x),H.pixel(y)
     local sig = string.format("%d|%d|%d|%d|%s", x, y, w, h, bgra_path)
     if active_overlay_ids[id] and rendered_overlays[id] == sig then
         return
@@ -582,7 +585,7 @@ end
 local render
 
 -- Homepage state (view_mode == "home"); functions are attached further below.
-local H = {
+H = {
     data = nil, mtime = nil, rows = {}, row = 0, vscroll = 0, min_band = 0,
     cols = {}, hscroll = {}, hits = {}, phits = {}, popup = nil, hover = nil, hover_timer = nil,
     details = {}, details_tries = {}, details_inflight = false, details_want = nil, feat_url = nil,
@@ -590,6 +593,7 @@ local H = {
     qpick = {}, featured = {}, featured_title = "", feat_idx = 1, pw = 0, ph = 0, vis = {},
 }
 
+overlay,playback_overlay=dofile(script_dir .. '/ui_pixels.lua')(H, mp, overlay, playback_overlay)
 local function request_visible_posters(force)
     local src, first, limit, pw, ph
     if view_mode == "home" then
@@ -619,8 +623,15 @@ local function request_visible_posters(force)
     for i = first, limit do
         local it = src[i]
         if it and it.url then
+            local raster = H.raster_sizes and H.raster_sizes[it.url]
+            local rw,rh = raster and raster.w or H.pixel(pw),raster and raster.h or H.pixel(ph)
+            local sizes,missing = {},false
             local cached = poster_cache[it.url]
-            if force or not cached or cached.status ~= "ready" or cached.persisted or cached.w ~= pw or cached.h ~= ph
+            for key,size in pairs(raster and raster.sizes or {}) do
+                sizes[#sizes+1]=size
+                if not cached or not cached.rasters or not H.file_ok(cached.rasters[key],size.w*size.h*4) then missing=true end
+            end
+            if force or missing or not cached or cached.status ~= "ready" or cached.persisted or cached.w ~= rw or cached.h ~= rh
                 or cached.r ~= radius or (cached.tmdbPending and ctx ~= "cache") then
                 need_fetch = true
             end
@@ -632,6 +643,7 @@ local function request_visible_posters(force)
                 isMedia = it.isMedia == true,
                 isImg = it.isImg == true,
                 isSub = it.isSub == true,
+                width = rw, height = rh, rasters = sizes,
             }
         end
     end
@@ -866,6 +878,7 @@ local function media_display_title(it)
 end
 
 render = function()
+    H.raster_sizes = {}
     -- screen state for the GUI tests (user-data/orbit/ui), published only when it changes
     local ui = string.format('%s|%s|%s', active and view_mode or 'player', search_focused and 'search' or '-', H.libmode and 'lib' or 'classic')
     if ui ~= H.ui_pub then H.ui_pub = ui pcall(mp.set_property, 'user-data/orbit/ui', ui) end
@@ -1535,7 +1548,7 @@ H.DETAILS_URL = (WORKER_URL:gsub('/resolve$', '/details'))
 H.DETAILS_REQ = CACHE_DIR .. '/details_req.json'
 H.NL = string.char(10)
 H.ROW_ORDER = { '@continue', 'uploaded', 'recent_movies', 'tv', '@bookmarks' }
-H.THEME = { background = '&H141414&', panel = '&H1B1B1B&', red = '&H1414E5&', white = '&HFFFFFF&', muted = '&HAAAAAA&' }
+H.THEME = { background = '&H141414&', panel = '&H1B1B1B&', red = '&H1414E5&', white = '&HFFFFFF&', muted = '&HB3B3B3&' }
 
 function H.f(fmt, ...) return string.format((fmt:gsub('#', '\\')), ...) end
 function H.in_rect(x, y, r) return r ~= nil and x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] end
@@ -1627,14 +1640,14 @@ function H.pc_save_soon()
     if H.pc_timer then return end
     H.pc_timer = mp.add_timeout(4, H.pc_save)
 end
-function H.bd_key(url, w, h) return url .. '|' .. w .. 'x' .. h end
+function H.bd_key(url, w, h) return url .. '|' .. H.pixel(w) .. 'x' .. H.pixel(h) end
 function H.bd_request(url, w, h)
     local k = H.bd_key(url, w, h)
     local b = H.bd[k]
     if b and (b.status == 'ready' or b.status == 'none') then return end
     if H.bd_inflight or (H.bd_tries[k] or 0) >= 25 then return end
     if H.poster_fail_at and mp.get_time() - H.poster_fail_at < 5 then return end
-    if not H.write_json(H.BD_REQ, { url = url, width = w, height = h }) then return end
+    if not H.write_json(H.BD_REQ, { url = url, width = H.pixel(w), height = H.pixel(h) }) then return end
     H.bd_tries[k] = (H.bd_tries[k] or 0) + 1
     H.bd_inflight = true
     mp.command_native_async({
@@ -1645,7 +1658,7 @@ function H.bd_request(url, w, h)
         H.bd_inflight = false
         local d = success and res and res.status == 0 and res.stdout and res.stdout ~= '' and utils.parse_json(res.stdout)
         if type(d) ~= 'table' or type(d.status) ~= 'string' then return end
-        if d.status == 'ready' and not H.file_ok(d.bgraPath, w * h * 4) then d.status = 'loading' end
+        if d.status == 'ready' and not H.file_ok(d.bgraPath, H.pixel(w) * H.pixel(h) * 4) then d.status = 'loading' end
         local prev = H.bd[k]
         H.bd[k] = d
         if d.status == 'ready' then H.pc_save_soon() end
@@ -2251,9 +2264,16 @@ function H.wrap(s, n, maxl)
 end
 function H.overlap(a, b) return a ~= nil and b ~= nil and a[1] < b[3] and a[3] > b[1] and a[2] < b[4] and a[4] > b[2] end
 function H.txt(x, y, fs, col, s, bold, a, an)
+    fs, col = H.font_size(fs), H.ink(col)
+    s = '{\\fnSegoe UI\\bord0\\shad0}' .. s
     return H.f('{#an%d#pos(%d,%d)#fs%d#b%d#c%s#alpha&H%s&}%s', an or 7, x, y, fs, bold and 1 or 0, col, a or '00', s)
 end
 function H.ov(id, x, y, meta, w, h, dw, dh)
+    x, y, dw, dh = H.pixel(x), H.pixel(y), H.pixel(dw), H.pixel(dh)
+    w, h = meta.w or w, meta.h or h
+    local raster = meta.rasters and meta.rasters[dw .. 'x' .. dh]
+    if raster and H.file_ok(raster,dw*dh*4) then meta = {bgraPath=raster} w,h = dw,dh
+    elseif w ~= dw or h ~= dh then return end
     local sig = string.format('%d|%d|%d|%d|%d|%d|%s', x, y, w, h, dw, dh, meta.bgraPath)
     if active_overlay_ids[id] and rendered_overlays[id] == sig then return end
     mp.commandv('overlay-add', id, x, y, meta.bgraPath, 0, 'bgra', w, h, w * 4, dw, dh)
@@ -2263,7 +2283,7 @@ end
 -- DUAL AUDIO pill: OSD text in the caption/header area, never drawn over the poster artwork.
 -- Dark lettering on gold with no outline/shadow (the default OSD border smears dark text).
 function H.chip_text(x, y, fs, s, a)
-    return H.f('{#an5#pos(%d,%d)#fs%d#b1#bord0#shad0#blur0#fsp0.6#c&H061626&#alpha&H%s&}%s', math.floor(x), math.floor(y), fs, a or '00', s)
+    return H.f('{#an5#pos(%d,%d)#fs%d#b1#bord0#shad0#fsp0#c&H061626&#alpha&H%s&}%s', math.floor(x), math.floor(y), math.max(14,fs), a or '00', s)
 end
 function H.pill_w(label, fs)
     local n = select(2, label:gsub('[^\128-\191]', ''))
@@ -2271,6 +2291,7 @@ function H.pill_w(label, fs)
 end
 -- left edge at x (right edge when right == true), vertically centred on cy; returns the width
 function H.dual_pill(o, x, cy, fs, label, right, a)
+    fs = math.max(14,fs)
     label = label or 'DUAL AUDIO'
     local w, hh = H.pill_w(label, fs), fs + 6
     if right then x = x - w end
@@ -2398,7 +2419,7 @@ function H.layout()
     local L = { w = w, h = h, pad = 36, top = H.browser_disabled and 88 or 170, gap = 18 }
     L.ph = math.max(120, math.min(250, math.floor(h * 0.2)))
     L.pw = math.floor(L.ph * 2 / 3)
-    L.band = 36 + L.ph + 98 -- reserve space for the hover actions before the next row
+    L.band = 46 + L.ph + 118 -- caption and hover controls scale with typography
     L.fh = math.max(184, math.min(380, math.floor(h * 0.32)))
     L.fph = L.fh - 28
     L.fpw = math.floor(L.fph * 2 / 3)
@@ -2437,7 +2458,9 @@ function H.finish(o, used, want_d)
     if #need > 0 then H.queue_details(need) end
 end
 
-function H.poster(o, used, ov, it, x, y, w, h, pr, label)
+function H.poster(o, used, ov, it, x, y, w, h, pr, label, base_w, base_h)
+    H.raster_need(it,base_w or w,base_h or h)
+    H.raster_need(it,math.floor((base_w or w)*1.08),math.floor((base_h or h)*1.08))
     o[#o + 1] = ass_rect(x, y, x + w, y + h, '&H120E14&', '&H00&')
     H.vis[#H.vis + 1] = it
     local meta = poster_cache[it.url]
@@ -2530,7 +2553,7 @@ function H.draw_featured(L, y, o, used, want_d, ov, pr)
         H.hits[#H.hits + 1] = { tend - 96, y1 + 8, tend - 46, y1 + 42, act = 'feat_prev' }
         H.hits[#H.hits + 1] = { tend - 44, y1 + 8, tend + 8, y1 + 42, act = 'feat_next' }
     end
-    local tfs = (L.fh >= 240) and 34 or 28
+    local tfs = 56
     o[#o + 1] = H.txt(tx, y1 + 40, tfs, '&HFFFFFF&', ass_escape(truncate(c.title or '', math.max(12, math.floor(tw / (tfs * 0.56))))), true)
     local yy = y1 + 46 + tfs
     -- meta line: year • rating (gold) • quality / episodes
@@ -2591,15 +2614,15 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
     local sel_row = (H.row == r)
     -- row header: accent bar, title, NEW badge for the Trending row, position counter
     o[#o + 1] = ass_rect(L.pad, y + 5, L.pad + 4, y + 25, sel_row and '&H1414E5&' or '&H4A3A44&', '&H00&')
-    o[#o + 1] = H.txt(L.pad + 14, y + 2, 21, sel_row and '&HFFFFFF&' or '&HDCD6E0&', ass_escape(row.title), true)
-    local nx = L.pad + 28 + math.floor(#row.title * 10.6)
+    o[#o + 1] = H.txt(L.pad + 14, y + 2, 26, '&HFFFFFF&', ass_escape(row.title), true)
+    local nx = L.pad + 28 + math.floor(#row.title * 14)
     if row.id == 'uploaded' then
         o[#o + 1] = ass_rect(nx, y + 7, nx + 42, y + 24, '&H1414E5&', '&H00&')
         o[#o + 1] = H.txt(nx + 21, y + 16, 11, '&HFFFFFF&', 'NEW', true, nil, 5)
         nx = nx + 54
     end
     o[#o + 1] = H.txt(nx, y + 9, 12, '&H8A8496&', (row.id == 'uploaded' and 'recently uploaded or updated   ' or '') .. string.format('%d / %d', col, n))
-    local cy = y + 36
+    local cy = y + 46
     if hs > 0 then
         o[#o + 1] = H.txt(L.pad + 4, cy + math.floor(L.ph / 2), 30, '&HFFFFFF&', '‹', true, nil, 4)
         H.hits[#H.hits + 1] = { L.pad - 4, cy, L.pad + 20, cy + L.ph, act = 'left', r = r }
@@ -2628,7 +2651,7 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         local zw, zh = math.floor(L.pw * zoom), math.floor(L.ph * zoom)
         local zx, zy = x - math.floor((zw - L.pw) / 2), py - math.floor((zh - L.ph) / 2)
         if hov or sel then o[#o + 1] = H.rrect(zx - 6, zy - 6, zx + zw + 6, zy + zh + 6, 9, '&H000000&', '70') end
-        ov = H.poster(o, used, ov, c.poster, zx, zy, zw, zh, pr, c.title)
+        ov = H.poster(o, used, ov, c.poster, zx, zy, zw, zh, pr, c.title, L.pw, L.ph)
         if c.kind == 'resume' and tonumber(c.dur) and c.dur > 0 then
             local f = math.max(0, math.min(1, (c.pos or 0) / c.dur))
             o[#o + 1] = ass_rect(x, py + L.ph + 1, x + L.pw, py + L.ph + 5, '&H3A3038&', '&H00&')
@@ -2638,17 +2661,17 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         local ty = cy + L.ph + 9
         local tl = H.wrap(c.title or '', tmax, 2)
         for j, ln in ipairs(tl) do
-            o[#o + 1] = H.txt(x, ty + (j - 1) * 16, 13, sel and '&HFFFFFF&' or '&HDCD6E0&', ass_escape(truncate(ln, tmax + 1)), true)
+            o[#o + 1] = H.txt(x, ty + (j - 1) * 22, 17, '&HFFFFFF&', ass_escape(truncate(ln, tmax + 1)), true)
         end
         local ml, mr = H.card_meta(c, d)
         local lt = table.concat(ml, '  ')
         if (#lt + #mr) * 5.4 > L.pw - 6 and #ml > 1 then lt = ml[1] end
         if (#lt + #mr) * 5.4 > L.pw - 6 and mr == '1080p·720p' then mr = '1080p+' end
-        local my = ty + 34
+        local my = ty + 46
         if lt ~= '' then o[#o + 1] = H.txt(x, my, 11, '&H9A94A6&', ass_escape(lt)) end
         if mr ~= '' then o[#o + 1] = H.txt(x + L.pw, my + 1, 10, '&H7EB4E8&', ass_escape(mr), true, nil, 9) end
         if H.card_dual(c) and not (sel or hov) then H.dual_pill(o, x, my + 23, 10) end
-        local iy = cy + L.ph + 62
+        local iy = cy + L.ph + 78
         if sel or hov then
             o[#o + 1] = H.rrect(x + 4, iy - 4, x + L.pw - 4, iy + 29, 6, '&H141414&', '30')
             local icons = { { '▶', 'play' }, { '+', 'bookmark' }, { '↓', 'download' }, { '⧉', 'copy' } }
@@ -2796,6 +2819,7 @@ function H.draw_popup(L, pr, o, used, want_d)
         o[#o + 1] = rr(px, py, px + pw, py + ph, 7, '&H120E14&', '00')
         local ok = meta.bgraPath and meta.bgraPath ~= '' and tonumber(meta.w) and tonumber(meta.h)
         if ok and A == '00' then
+            H.raster_need(c.poster,pw,ph)
             H.ov(44, px, py, meta, meta.w, meta.h, pw, ph)
             H.pop_ov_used = true
         elseif not ok then
@@ -4034,8 +4058,8 @@ H.lflt = {}
 -- colours measured from the reference design (ASS &HBBGGRR&). mpv's window output lifts dark values slightly
 -- (measured: shown = 0.968 * v + 7.7), so the values are pre-compensated: page shows as (21,19,28), sidebar as
 -- (33,29,44), header as (23,21,34), dividers as (81,71,95), exactly as in the reference.
-H.LC = { page = '&H150C0E&', head = '&H1B0E10&', line = '&H5A414C&', side = '&H26161A&', text = '&HEDEDED&', text2 = '&HD6CED8&',
-    muted = '&HB6A2A8&', label = '&HD7B7C4&', acc = '&HFFA5C3&', logo = '&HFF97B4&', selbg = '&H422A34&', tile = '&H32232A&', box = '&HEDEDED&' }
+H.LC = { page = '&H141414&', head = '&H1B0E10&', line = '&H5A414C&', side = '&H26161A&', text = '&HFFFFFF&', text2 = '&HB3B3B3&',
+    muted = '&HB3B3B3&', label = '&HB3B3B3&', acc = '&HFFA5C3&', logo = '&HFF97B4&', selbg = '&H422A34&', tile = '&H32232A&', box = '&HEDEDED&' }
 H.LNAV = { { 'home', 'Home' }, { 'movies', 'Movies' }, { 'tv', 'TV Series' }, { 'anime', 'Anime' } }
 H.LFLT = {
     { 'QUALITY', { { 'q4', '4K' }, { 'q1', '1080p' }, { 'q7', '720p' } } },
@@ -4063,6 +4087,7 @@ H.ICONS = {
 }
 
 function H.lt(x, y, fs, col, s, bold, an, sp)
+    fs, col = H.font_size(fs), H.ink(col)
     return H.f('{#an%d#pos(%d,%d)#fs%d#b%d#bord0#shad0#fsp%s#c%s}%s', an or 7, math.floor(x), math.floor(y), fs, bold and 1 or 0, sp or '0', col, s)
 end
 function H.shape(o, x, y, col, path)
@@ -4275,7 +4300,7 @@ function H.lposter(o, used, ov, c, e, x, y, L, hidden, sel, hov)
     end
     local label = (c and c.title) or (e and e.n) or ''
     local meta = c and c.poster and poster_cache[c.poster.url]
-    if c and c.poster then H.vis[#H.vis + 1] = c.poster end
+    if c and c.poster then H.vis[#H.vis + 1] = c.poster H.raster_need(c.poster,w,h) end
     if not hidden and ov < 39 and meta and meta.bgraPath and meta.bgraPath ~= '' and tonumber(meta.w) and tonumber(meta.h) then
         ov = ov + 1
         used[ov] = true
@@ -5140,6 +5165,7 @@ function H.run_selftest(mode, width, height)
     local saved = {}
     for k, v in pairs(H) do saved[k] = v end
     H.browser_disabled = true
+    H.pixel_test = true
     local saved_size, saved_render = get_osd_size, render
     local saved_active, saved_view, saved_grid = active, view_mode, grid_mode
     local saved_items, saved_selected, saved_scroll = items, selected, scroll_offset
@@ -5972,6 +5998,7 @@ function update_keybindings()
 end
 
 mp.observe_property("mouse-pos", "native", function(_, pos)
+    if pos then pos = H.pixel_mouse(pos) end
     if active and pos and view_mode == "home" then H.mouse(pos) return end
     if active and pos and view_mode == "browse" and grid_mode then H.mouse(pos) return end
     if active or not pos then return end
@@ -6072,10 +6099,14 @@ mp.register_event("end-file", function(ev)
     end
 end)
 
-mp.observe_property("osd-dimensions", "native", function()
+function H.pixel_resize()
     H.clear_control_focus()
+    clear_poster_overlays()
+    for _,state in ipairs(H.pixel_overlays) do if state.live then state.overlay:update() end end
     if active then render() else render_playback_bar() end
-end)
+end
+mp.observe_property("osd-dimensions", "native", H.pixel_resize)
+mp.observe_property("display-hidpi-scale", "number", H.pixel_resize)
 
 tb.mode_changed = function()
     tb.shown = false
@@ -6247,7 +6278,7 @@ mp.add_periodic_timer(0.5, function()
     local rem, dur = mp.get_property_number('time-remaining'), mp.get_property_number('duration', 0)
     local nt = (rem and rem >= 0 and rem <= 5 and dur >= 300) and H.next_title() or nil
     if not nt then H.prompt_hide() return end
-    local w, h = mp.get_osd_size()
+    local w, h = get_osd_size()
     if not w or w <= 0 or not h or h <= 0 then return end
     local bw = math.min(560, w - 48)
     local x2, y2 = w - 24, h - 120

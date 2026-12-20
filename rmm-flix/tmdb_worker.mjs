@@ -10,6 +10,7 @@ import { pickPoster } from "./poster_pick.mjs";
 import { GatewayBrowser } from "./browse.mjs";
 import { DownloadManager, probeUrl, pickDownloadFolder } from "./downloads.mjs";
 import { writeClipboard } from "./clipboard.mjs";
+import { exactRasters } from "./pixel_raster.mjs";
 import { DATA_DIR, CACHE_DIR, PACKAGED, TEST_GUARD, PLAYBACK_STATE, CONFIG_PATH, loadConfig, indexPaths, safeDecode, decodeEntities } from "./dfx_paths.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -46,12 +47,9 @@ const newStats = () => ({
   breakerTrips: 0,
 });
 const tstats = newStats();
-// fileURLToPath decodes %20 etc.; the old URL-pathname form never found img2bgra.exe
-// in folders with spaces, so every conversion silently fell back to mpv.com.
-const WORKER_DIR = path.dirname(fileURLToPath(import.meta.url));
-const IMG2BGRA_EXE = path.join(WORKER_DIR, "img2bgra.exe");
 // The launcher puts the bundled mpv folder on PATH; DFX_MPV_COM overrides.
 const MPV_COM = process.env.DFX_MPV_COM || "mpv.com";
+const IMAGE_PROBE_EXE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'img2bgra.exe');
 
 const LOCAL_APP = process.env.LOCALAPPDATA || path.join(os.tmpdir(), "RMMFlix");
 const CACHE_ROOT = process.env.DFX_CACHE_ROOT || path.join(DATA_DIR, "tmdb_cache");
@@ -550,25 +548,27 @@ async function convertToBgra(inputPath, outPath, w, h, mode) {
     } catch {}
   }
   try {
-    if (fs.existsSync(IMG2BGRA_EXE)) {
-      const { stdout } = await execFileAsync(IMG2BGRA_EXE, [inputPath, outPath, String(w), String(h), mode], { timeout: 6000 });
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size === w * h * 4) {
-        const dm = String(stdout || "").trim().match(/^(\d+)x(\d+)$/);
-        return { ok: true, dims: dm ? { w: Number(dm[1]), h: Number(dm[2]) } : null };
-      }
-    }
-  } catch {}
-
-  try {
     const vf = mode === "cover"
-      ? `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},format=bgra`
-      : `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x18141A,format=bgra`;
+      ? `scale=${w}:${h}:flags=lanczos:force_original_aspect_ratio=increase,crop=${w}:${h},format=bgra`
+      : `scale=${w}:${h}:flags=lanczos:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x18141A,format=bgra`;
     await execFileAsync(MPV_COM, [
       "--no-config", "--msg-level=all=error", "--frames=1",
       `--vf=${vf}`, "--of=rawvideo", "--ovc=rawvideo", `--o=${outPath}`, inputPath,
-    ], { timeout: 8000 });
+    ], { timeout: 8000, windowsHide: true });
     if (fs.existsSync(outPath) && fs.statSync(outPath).size === w * h * 4) {
-      return { ok: true, dims: null };
+      // Preserve original-image shape selection; the native helper's 1px output
+      // is identification-only. All displayed rasters above use Lanczos/area.
+      let dims = null;
+      if (fs.existsSync(IMAGE_PROBE_EXE)) {
+        const probe = outPath + '.probe';
+        try {
+          const { stdout } = await execFileAsync(IMAGE_PROBE_EXE, [inputPath, probe, '1', '1', 'contain'], { timeout: 6000, windowsHide: true });
+          const m = stdout.trim().match(/^(\d+)x(\d+)$/);
+          if (m) dims = { w:Number(m[1]), h:Number(m[2]) };
+        } catch { /* Identification must not discard a valid Lanczos raster. */ }
+        finally { try { fs.unlinkSync(probe); } catch {} }
+      }
+      return { ok: true, dims };
     }
   } catch {}
   return { ok: false, dims: null };
@@ -631,7 +631,7 @@ function posterFsPath(file) {
 }
 
 function bgraFsPath(base, w, h) {
-  return path.join(BGRA_DIR, `${base}_${w}x${h}.bgra`);
+  return path.join(BGRA_DIR, `${base}_px7_${w}x${h}.bgra`);
 }
 
 // Rounded poster corners for the library grid (mpv draws bitmap overlays above its OSD, so the corners must be
@@ -1730,18 +1730,21 @@ const server = http.createServer((req, res) => {
       let allowed = 0;
       for (const item of items) {
         if (!item || !item.url) continue;
+        const iw = Math.round(Math.max(60,Math.min(1200,Number(item.width)||w)));
+        const ih = Math.round(Math.max(90,Math.min(1800,Number(item.height)||h)));
         const allow = ctx !== "cache" && allowed++ < MAX_TMDB_ITEMS;
         // Ctrl+R: a forced TMDB refresh is rate limited per title and per hour (and never passes a pause)
         const force = forceRefresh && (!allow || forceAllowed(item.url));
         let d;
         try {
-          d = describe(item, w, h, force, allow, radius);
+          d = describe(item, iw, ih, force, allow, radius);
+          d.rasters = exactRasters(d,Array.isArray(item.rasters)?item.rasters:[]);
         } catch {
           d = { ...displayFor(null, item), bgraPath: "", w, h, status: "loading", needsJob: true };
         }
         if (d.needsJob) {
           loading++;
-          enqueueItem(item, w, h, force, allow, radius > 0);
+          enqueueItem(item, iw, ih, force, allow, radius > 0);
         }
         delete d.needsJob;
         results[item.url] = d;
