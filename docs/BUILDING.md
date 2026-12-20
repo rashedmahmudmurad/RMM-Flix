@@ -47,6 +47,14 @@ the video output's client size as reported by mpv, draw size, DPI scale,
 scroll position, and the region that took the click. `ok` means the handler
 returned without a Lua exception, not that an asynchronous action succeeded.
 
+With debug enabled, run `script-message rmm-selftest all 2560 1440` in the
+mpv console for the UI fixture checks. Use `handlers` or `clicks` to run one
+pass, or omit the dimensions to use the current OSD size. The log lists a
+`PASS` or `FAIL` per control and mode. Handler tests invoke the same
+dispatch functions as clicks; click tests send each region's center through
+the actual Lua mouse handler. File playback, downloads, and clipboard writes
+are intercepted, so these checks don't verify real mouse delivery or I/O.
+
 ## Test builds
 
 `-TestBuild` makes a test-only package in `packaging\out\testbuild` (staged in

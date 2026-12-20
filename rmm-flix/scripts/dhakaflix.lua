@@ -3713,6 +3713,20 @@ function H.act(h)
     elseif a == 'pcopy' then if H.popup then H.copy_link(H.popup.card) end
     elseif a == 'pclose' then H.close_popup(true) end
 end
+function H.click_card(h)
+    H.debug_hit('card')
+    local key = h.r .. ':' .. h.i
+    if H.popup and H.popup.key == key then
+        if H.popup.pinned then return H.activate(H.popup.card) end
+        H.cancel_hover()
+        H.popup.pinned = true
+        render()
+        return
+    end
+    H.kill_popup()
+    H.open_popup(h, true)
+end
+
 function H.click(x, y)
     if H.action then
         for k = #H.action_hits, 1, -1 do
@@ -3737,20 +3751,7 @@ function H.click(x, y)
         return
     end
     local h = H.hit_card(x, y)
-    if h then
-        H.debug_hit('card')
-        local key = h.r .. ':' .. h.i
-        if H.popup and H.popup.key == key then
-            if H.popup.pinned then return H.activate(H.popup.card) end
-            H.cancel_hover()
-            H.popup.pinned = true
-            render()
-            return
-        end
-        H.kill_popup()
-        H.open_popup(h, true)
-        return
-    end
+    if h then return H.click_card(h) end
     if H.popup then H.kill_popup() render() end
     for k = #H.hits, 1, -1 do
         local b = H.hits[k]
@@ -4581,6 +4582,49 @@ function H.bind()
     end, { repeatable = true, complex = true })
 end
 
+-- Shared by the mouse path and the diagnostic's direct handler checks.
+function H.browse_control(name)
+    H.debug_hit(name)
+    if name == 'browse-settings' then H.open_settings()
+    elseif name == 'browse-refresh' then
+        if grid_mode then
+            status_msg = "Refreshing posters..."
+            render()
+            request_visible_posters(true)
+        end
+    elseif name == 'browse-view' then
+        grid_mode = not grid_mode
+        if not grid_mode then clear_poster_overlays() end
+        render()
+    elseif name == 'browse-home' then H.go_home()
+    elseif name == 'browse-my-list' then toggle_bookmarks_view()
+    elseif name == 'browse-bookmark' then toggle_bookmark_selected()
+    elseif name == 'my-list-back' then close_bookmarks()
+    elseif name == 'browse-search-field' then
+        search_focused = true
+        select_all = false
+        caret_pos = #search_query
+        render()
+    end
+end
+
+function H.browse_grid_action(name, i)
+    H.debug_hit(name)
+    search_focused = false
+    selected = i
+    if name == 'browse-card-download' then
+        H.download({ kind = 'file', item = items[i] })
+    elseif name == 'browse-card-copy' then
+        H.copy_link({ kind = 'file', item = items[i] })
+    elseif name == 'browse-card-bookmark' then
+        if view_mode == 'bookmarks' then remove_bookmark_at(i)
+        else toggle_bookmark_selected() end
+    else
+        render()
+        activate_item(items[i])
+    end
+end
+
 local function handle_mouse_click(mx, my)
     local osd_w, osd_h = get_osd_size()
     if not mx or not my then return end
@@ -4614,40 +4658,22 @@ local function handle_mouse_click(mx, my)
     local set_x1, set_x2 = ref_x1 - 52, ref_x1 - 8
 
     if mx >= set_x1 and mx <= set_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-settings')
-        H.open_settings()
-        return
+        return H.browse_control('browse-settings')
     end
     if mx >= ref_x1 and mx <= ref_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-refresh')
-        if grid_mode then
-            status_msg = "Refreshing posters..."
-            render()
-            request_visible_posters(true)
-        end
-        return
+        return H.browse_control('browse-refresh')
     end
     if mx >= view_x1 and mx <= view_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-view')
-        grid_mode = not grid_mode
-        if not grid_mode then clear_poster_overlays() end
-        render()
-        return
+        return H.browse_control('browse-view')
     end
     if mx >= home_x1 and mx <= home_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-home')
-        H.go_home()
-        return
+        return H.browse_control('browse-home')
     end
     if mx >= bms_x1 and mx <= bms_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-my-list')
-        toggle_bookmarks_view()
-        return
+        return H.browse_control('browse-my-list')
     end
     if mx >= bm_x1 and mx <= bm_x2 and my >= 14 and my <= 46 then
-        H.debug_hit('browse-bookmark')
-        toggle_bookmark_selected()
-        return
+        return H.browse_control('browse-bookmark')
     end
 
     if view_mode == "bookmarks" then
@@ -4664,9 +4690,7 @@ local function handle_mouse_click(mx, my)
                 return
             end
             if mx >= pad + 10 and mx <= pad + 104 and my >= 64 and my <= 96 then
-                H.debug_hit('my-list-back')
-                close_bookmarks()
-                return
+                return H.browse_control('my-list-back')
             elseif mx >= osd_w - pad - 224 and mx <= osd_w - pad - 114 and my >= 64 and my <= 96 then
                 H.debug_hit('my-list-remove-selected')
                 if items[selected] then remove_bookmark_at(selected) end
@@ -4682,12 +4706,7 @@ local function handle_mouse_click(mx, my)
             return
         end
     elseif mx >= pad and mx <= osd_w - pad and my >= 56 and my <= 104 then
-        H.debug_hit('browse-search-field')
-        search_focused = true
-        select_all = false
-        caret_pos = #search_query
-        render()
-        return
+        return H.browse_control('browse-search-field')
     end
 
     if grid_mode then
@@ -4700,34 +4719,19 @@ local function handle_mouse_click(mx, my)
             local cx = layout.grid_x0 + col * (layout.card_w + layout.gap_x)
             local cy = layout.start_y + row * (layout.card_h + layout.gap_y)
             if mx >= cx and mx <= cx + layout.card_w and my >= cy and my <= cy + layout.card_h then
-                H.debug_hit('browse-card')
-                search_focused = false
-                selected = i
                 local icon_y = cy + 23 + layout.poster_h + 20
                 if (items[i].isMedia or items[i].isSub or items[i].isDir) and my >= icon_y and my <= icon_y + 22 then
                     if mx >= cx + layout.card_w - 50 and mx < cx + layout.card_w - 27 then
-                        H.debug_hit('browse-card-download')
-                        H.download({ kind = 'file', item = items[i] })
-                        return
+                        return H.browse_grid_action('browse-card-download', i)
                     end
                     if mx >= cx + layout.card_w - 27 then
-                        H.debug_hit('browse-card-copy')
-                        H.copy_link({ kind = 'file', item = items[i] })
-                        return
+                        return H.browse_grid_action('browse-card-copy', i)
                     end
                 end
                 if mx >= cx + layout.card_w - 30 and my <= cy + 26 then
-                    H.debug_hit('browse-card-bookmark')
-                    if view_mode == "bookmarks" then
-                        remove_bookmark_at(i)
-                    else
-                        toggle_bookmark_selected()
-                    end
-                    return
+                    return H.browse_grid_action('browse-card-bookmark', i)
                 end
-                render()
-                activate_item(items[i])
-                return
+                return H.browse_grid_action('browse-card', i)
             end
         end
     else
@@ -4769,6 +4773,277 @@ local function handle_mouse_click(mx, my)
         end
     end
 end
+
+-- Exercise the real render/dispatch paths without playing files, changing the
+-- clipboard, writing user data, or contacting a gateway.
+function H.run_selftest(mode, width, height)
+    if not H.debug_opts.debug then return mp.msg.warn('rmm-selftest requires rmm-debug=yes') end
+    if mode ~= 'handlers' and mode ~= 'clicks' and mode ~= 'all' then
+        return mp.msg.error('Usage: rmm-selftest [handlers|clicks|all] [width height]')
+    end
+    local w, h = get_osd_size()
+    w, h = tonumber(width) or w, tonumber(height) or h
+    if w < 320 or h < 240 or w > 16384 or h > 16384 or w % 1 ~= 0 or h % 1 ~= 0 then
+        return mp.msg.error('Invalid self-test viewport')
+    end
+    local saved = {}
+    for k, v in pairs(H) do saved[k] = v end
+    local saved_size, saved_render = get_osd_size, render
+    local saved_active, saved_view, saved_grid = active, view_mode, grid_mode
+    local saved_items, saved_selected, saved_scroll = items, selected, scroll_offset
+    local saved_bookmarks, saved_bookmark_map = bookmarks, bookmark_map
+    local saved_focus, saved_all, saved_caret, saved_status = search_focused, select_all, caret_pos, status_msg
+    local saved_clear = confirm_clear_all
+    local saved_refresh, saved_clear_art = request_visible_posters, clear_poster_overlays
+    local saved_toggle, saved_bookmark, saved_back = toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks
+    local saved_activate, saved_playback_back, saved_input = activate_item, return_to_browse_from_playback, input.get
+    local saved_command, saved_async = mp.commandv, mp.command_native_async
+    local passed, failed = 0, 0
+    local ok, err = pcall(function()
+        local effect, dispatched, enqueued
+        local function record(name) effect = name end
+        local function effect_is(name)
+            return function() return effect == name, 'effect=' .. tostring(effect) .. ', expected=' .. name end
+        end
+        local function stub(name) return function() record(name) end end
+        local function equal(actual, expected)
+            return actual == expected, 'got=' .. tostring(actual) .. ', expected=' .. tostring(expected)
+        end
+        local movies, files, jobs = {}, {}, {}
+        for i = 1, 30 do
+            local title = 'Fixture film ' .. i
+            local url = 'http://172.16.50.7/selftest/film-' .. i .. '.mp4'
+            local item = { title = title, url = url, quality = '1080p', isMedia = true, folder = '/selftest/' }
+            files[i] = item
+            movies[i] = { type = 'movie', key = 'test-' .. i, title = title, year = 2026,
+                versions = { ['1080p'] = item, ['720p'] = item } }
+            jobs[i] = { id = tostring(i), name = title, destination = title .. '.mp4',
+                status = ({ 'downloading', 'paused', 'completed' })[(i - 1) % 3 + 1], size = 100, bytes = 40 }
+        end
+        get_osd_size = function() return w, h end
+        render, clear_poster_overlays = function() end, function() end
+        request_visible_posters = stub('refresh')
+        bookmarks, bookmark_map = {}, {}
+        toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks =
+            stub('my-list'), stub('bookmark'), stub('back')
+        activate_item = function(it) record('play:' .. it.url) end
+        return_to_browse_from_playback = stub('playback-back')
+        input.get = stub('folder-picker')
+        mp.commandv = function(cmd) if cmd == 'loadfile' then record('play-local') end end
+        mp.command_native_async = function(args)
+            if args.args and args.args[1] == 'explorer.exe' then record('open-folder') end
+        end
+        H.fade_to, H.finish, H.bd_request, H.action_probe, H.flash =
+            function() end, function() end, function() end, function() end, function() end
+        H.activate = function(card) record('play:' .. H.target(card).url) end
+        H.bookmark, H.start_search, H.go_home, H.open_bm, H.open_settings =
+            stub('my-list-toggle'), stub('search'), stub('home'), stub('my-list'), stub('settings')
+        H.action_open = function(kind) record('open:' .. kind) end
+        H.copy_to_clipboard = function(value) record(value:find('\r\n', 1, true) and 'copy-all' or 'copy-one') end
+        H.send_download_command = function(cmd)
+            if cmd.action == 'enqueue' then enqueued = cmd else record(cmd.action) end
+            return true
+        end
+        H.read_json = function(path) if path == H.DOWNLOAD_STATE then return { jobs = jobs } end end
+        H.action_ov = { update = function() end, remove = function() end }
+        H.debug_hit = function(name) dispatched = name end
+
+        local function prepare(scene)
+            active, view_mode, grid_mode = true, 'home', true
+            items, selected, scroll_offset = files, 1, 0
+            search_focused, select_all, caret_pos, confirm_clear_all = false, false, 0, false
+            H.libmode, H.net_err, H.popup, H.action, H.banner = false, nil, nil, nil, nil
+            H.close_timer, H.fade_timer, H.hover_timer, H.hover_draw = nil, nil, nil, nil
+            H.rows, H.featured, H.cols, H.hscroll, H.qpick, H.watch = {}, {}, {}, {}, {}, {}
+            H.bd, H.bd_tries = {}, {}
+            H.row, H.vscroll, H.feat_idx = 0, 0, 1
+            H.data = { rows = {
+                { id = 'uploaded', title = 'Trending', items = movies },
+                { id = 'recent_movies', title = 'Movies', items = movies },
+                { id = 'tv', title = 'TV Series', items = movies },
+            } }
+            if scene == 'search' or scene == 'my-list' or scene == 'playback' then
+                active = scene ~= 'playback'
+                view_mode = scene == 'search' and 'browse' or 'bookmarks'
+                return
+            end
+            if scene == 'row' or scene == 'row-left' then
+                -- Draw at the scrolled row, independent of the hero height.
+                H.row, H.vscroll = 1, 1
+                if scene == 'row-left' then H.cols[1] = H.layout().ncols + 1 end
+            end
+            H.render_home()
+            if scene == 'detail' then
+                H.click_card(assert(H.hit_card(H.phits[1][1], H.phits[1][2]), 'no featured card'))
+                H.render_home()
+            elseif scene == 'download' or scene == 'copy' or scene == 'downloads' then
+                H.action = { kind = scene, files = files, sizes = {}, selected = 1, page = 0 }
+                H.action_draw()
+            end
+        end
+
+        -- Each case identifies a real generated region and an observable effect.
+        -- Search's legacy controls have inline geometry rather than H.hits entries.
+        local cases = {}
+        local function add(scene, name, action, check, kind, region)
+            cases[#cases + 1] = { scene = scene, name = name, action = action,
+                check = type(check) == 'string' and effect_is(check) or check, kind = kind or 'act', region = region }
+        end
+        local function play_one() return effect == 'play:' .. files[1].url, 'wrong title dispatched' end
+        local function row_id(id) return function() return equal(H.rows[H.row] and H.rows[H.row].id, id) end end
+        add('home', 'nav.home', 'home', 'home')
+        add('home', 'nav.movies', 'movies', row_id('recent_movies'))
+        add('home', 'nav.tv-series', 'tv', row_id('tv'))
+        add('home', 'nav.my-list', 'bookmarks', 'my-list')
+        add('home', 'nav.search', 'search', 'search')
+        add('home', 'nav.downloads', 'downloads', 'open:downloads')
+        add('home', 'hero.play', 'play', play_one)
+        add('home', 'hero.info', 'details', function() return equal(H.popup and H.popup.key, '0:1') end)
+        add('home', 'hero.my-list', 'bookmark', 'my-list-toggle')
+        add('home', 'hero.download', 'download', 'open:download')
+        add('home', 'hero.copy-link', 'copy', 'open:copy')
+        add('home', 'hero.previous', 'feat_prev', function() return equal(H.feat_idx, 5) end)
+        add('home', 'hero.next', 'feat_next', function() return equal(H.feat_idx, 2) end)
+        add('row', 'card.play', 'play', play_one, 'icon')
+        add('row', 'card.my-list', 'bookmark', 'my-list-toggle', 'icon')
+        add('row', 'card.download', 'download', 'open:download', 'icon')
+        add('row', 'card.copy-link', 'copy', 'open:copy', 'icon')
+        add('row', 'card.open', 'card', function() return equal(H.popup and H.popup.key, '1:1') end, 'card')
+        add('row-left', 'row.previous', 'left', function() return equal(H.hscroll[1], 0) end)
+        add('row', 'row.next', 'right', function() return equal(H.hscroll[1], H.L.ncols) end)
+        add('detail', 'detail.play', 'pplay', play_one)
+        add('detail', 'detail.my-list', 'pbook', 'my-list-toggle')
+        add('detail', 'detail.download', 'pdownload', 'open:download')
+        add('detail', 'detail.copy-link', 'pcopy', 'open:copy')
+        add('detail', 'detail.quality', 'pq', function() return equal(H.qpick['test-1'], '720p') end)
+        cases[#cases].handler_only = { act = 'pq', q = '720p' }
+        add('detail', 'detail.close', 'pclose', function() return equal(H.popup, nil) end)
+
+        local edge = w - 36
+        local function header(name, action, left, right, check)
+            add('search', 'search.' .. name, 'browse-' .. action, check, 'browse', { edge - left, 14, edge - right, 46 })
+        end
+        header('home', 'home', 90, 0, 'home')
+        header('my-list', 'my-list', 244, 98, 'my-list')
+        header('bookmark', 'bookmark', 388, 252, 'bookmark')
+        header('view', 'view', 480, 396, function() return equal(grid_mode, false) end)
+        header('refresh', 'refresh', 578, 488, 'refresh')
+        header('settings', 'settings', 630, 586, 'settings')
+        add('search', 'search.field', 'browse-search-field', function() return equal(search_focused, true) end,
+            'browse', { 36, 56, edge, 104 })
+        add('search', 'search.back', 'search-back', 'back', 'browse')
+        local grid = get_grid_layout(w, h)
+        local gx, gy = grid.grid_x0, grid.start_y
+        local gx2, iy = gx + grid.card_w, gy + 43 + grid.poster_h
+        add('search', 'search.result-play', 'browse-card', play_one, 'result',
+            { gx, gy + 30, gx2, iy - 2 })
+        add('search', 'search.result-bookmark', 'browse-card-bookmark', 'bookmark', 'result',
+            { gx2 - 30, gy, gx2, gy + 26 })
+        add('search', 'search.result-download', 'browse-card-download', 'open:download', 'result',
+            { gx2 - 50, iy, gx2 - 27, iy + 22 })
+        add('search', 'search.result-copy', 'browse-card-copy', 'open:copy', 'result',
+            { gx2 - 27, iy, gx2, iy + 22 })
+        add('my-list', 'my-list.back', 'my-list-back', 'back', 'browse', { 46, 64, 140, 96 })
+        add('playback', 'playback.back', 'playback-back', 'playback-back', 'playback', { 20, 18, 210, 56 })
+
+        local function closed() return equal(H.action, nil) end
+        local function dialog(scene, name, command, check, occurrence)
+            add(scene, scene .. '.' .. name, command, check, 'dialog')
+            cases[#cases].occurrence = occurrence
+        end
+        for _, scene in ipairs({ 'download', 'copy', 'downloads' }) do
+            dialog(scene, 'close', 'close', closed)
+            dialog(scene, 'previous', 'prev', function() return equal(H.action.page, 0) end)
+            dialog(scene, 'next', 'next', function() return equal(H.action.page, 1) end)
+        end
+        dialog('download', 'choose-file', 'select:2', function() return equal(H.action.selected, 2) end)
+        dialog('download', 'change-folder', 'folder', 'folder-picker')
+        dialog('download', 'cancel', 'close', closed, 2)
+        dialog('download', 'confirm', 'confirm', function()
+            return equal(enqueued and enqueued.url == files[1].url and effect, 'open:downloads')
+        end)
+        dialog('copy', 'choose-file', 'select:2', function() return equal(H.action.selected, 2) end)
+        dialog('copy', 'copy-one', 'confirm', 'copy-one')
+        dialog('copy', 'copy-all', 'all', 'copy-all')
+        dialog('downloads', 'pause', 'pause:1', 'pause')
+        dialog('downloads', 'resume', 'resume:2', 'resume')
+        dialog('downloads', 'cancel', 'cancel:1', 'cancel')
+        dialog('downloads', 'open-folder', 'open:3', 'open-folder')
+        dialog('downloads', 'play', 'play:3', 'play-local')
+
+        local function region_for(case)
+            if case.region then return case.region end
+            if case.kind == 'card' then return H.phits[1] end
+            local count = 0
+            for _, hit in ipairs(case.kind == 'dialog' and H.action_hits or H.hits) do
+                local matches = hit.command == case.action or (hit.act == case.action
+                    and not not hit.icon == (case.kind == 'icon')
+                    and (case.action ~= 'pq' or hit.q == '720p'))
+                if matches then
+                    count = count + 1
+                    if count == (case.occurrence or 1) then return hit end
+                end
+            end
+        end
+        local function run(case, kind)
+            prepare(case.scene)
+            if case.kind == 'dialog' and case.action == 'prev' then
+                H.action.page = 1
+                H.action_draw()
+            end
+            effect, dispatched, enqueued = nil, nil, nil
+            local region = region_for(case) or (kind == 'handlers' and case.handler_only)
+            if not region then return false, 'region not registered' end
+            if kind == 'handlers' then
+                if case.kind == 'dialog' then H.action_command(region.command)
+                elseif case.kind == 'card' then H.click_card(region)
+                elseif case.kind == 'browse' then H.browse_control(case.action)
+                elseif case.kind == 'result' then H.browse_grid_action(case.action, 1)
+                elseif case.kind == 'playback' then return_to_browse_from_playback()
+                else H.act(region) end
+            else
+                local x = math.floor((region[1] + region[3]) / 2)
+                local y = math.floor((region[2] + region[4]) / 2)
+                if x < 0 or x >= w or y < 0 or y >= h then return false, 'center outside viewport' end
+                if view_mode == 'home' then H.click(x, y) else handle_mouse_click(x, y) end
+                local expected = case.kind == 'dialog' and 'dialog-' .. case.action:match('^[^:]+') or case.action
+                if dispatched ~= expected then return false, string.format('center %.0f,%.0f hit=%s expected=%s', x, y, dispatched or 'none', expected) end
+            end
+            return case.check()
+        end
+        mp.msg.info(string.format('rmm-selftest mode=%s viewport=%dx%d', mode, w, h))
+        for _, kind in ipairs(mode == 'all' and { 'handlers', 'clicks' } or { mode }) do
+            for _, case in ipairs(cases) do
+                local ran, pass, reason = pcall(run, case, kind)
+                if ran and pass then
+                    passed = passed + 1
+                    mp.msg.info('PASS ' .. case.name .. ' [' .. kind .. ']')
+                else
+                    failed = failed + 1
+                    mp.msg.info('FAIL ' .. case.name .. ' [' .. kind .. '] ' .. tostring(ran and reason or pass))
+                end
+            end
+        end
+    end)
+    for k in pairs(H) do if saved[k] == nil then H[k] = nil end end
+    for k, v in pairs(saved) do H[k] = v end
+    get_osd_size, render = saved_size, saved_render
+    active, view_mode, grid_mode = saved_active, saved_view, saved_grid
+    items, selected, scroll_offset = saved_items, saved_selected, saved_scroll
+    bookmarks, bookmark_map = saved_bookmarks, saved_bookmark_map
+    search_focused, select_all, caret_pos, status_msg = saved_focus, saved_all, saved_caret, saved_status
+    confirm_clear_all = saved_clear
+    request_visible_posters, clear_poster_overlays = saved_refresh, saved_clear_art
+    toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks = saved_toggle, saved_bookmark, saved_back
+    activate_item, return_to_browse_from_playback, input.get = saved_activate, saved_playback_back, saved_input
+    mp.commandv, mp.command_native_async = saved_command, saved_async
+    if not ok then mp.msg.error('rmm-selftest aborted: ' .. tostring(err)) end
+    mp.msg.info(string.format('rmm-selftest summary pass=%d fail=%d', passed, failed))
+end
+
+mp.register_script_message('rmm-selftest', function(mode, width, height)
+    H.run_selftest(mode or 'all', width, height)
+end)
 
 function update_keybindings()
     if not (active and view_mode == "home") then
