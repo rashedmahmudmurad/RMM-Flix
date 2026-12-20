@@ -48,12 +48,16 @@ scroll position, and the region that took the click. `ok` means the handler
 returned without a Lua exception, not that an asynchronous action succeeded.
 
 With debug enabled, run `script-message rmm-selftest all 2560 1440` in the
-mpv console for the UI fixture checks. Use `handlers` or `clicks` to run one
-pass, or omit the dimensions to use the current OSD size. The log lists a
-`PASS` or `FAIL` per control and mode. Handler tests invoke the same
-dispatch functions as clicks; click tests send each region's center through
-the actual Lua mouse handler. File playback, downloads, and clipboard writes
-are intercepted, so these checks don't verify real mouse delivery or I/O.
+mpv console for the UI fixture checks. Use `handlers`, `clicks`, or `keyboard`
+to run one pass, or omit the dimensions to use the current OSD size.
+`Tab` enters or cycles control focus; use the arrows to move and `Enter`
+to activate. `Shift+Tab` cycles backwards, and `Esc` closes or goes back.
+
+The log lists a `PASS` or `FAIL` per control and mode. Handler tests call the
+same dispatch functions as clicks, click tests send each region's center
+through the Lua mouse handler, and keyboard tests activate the same control
+through keyboard focus. File playback, downloads, and clipboard writes are
+intercepted, so these checks don't verify physical mouse delivery or I/O.
 
 ## Test builds
 

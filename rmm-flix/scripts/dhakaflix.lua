@@ -792,7 +792,7 @@ render_playback_bar = function()
         playback_overlay:remove()
         if hovering_back_btn then
             hovering_back_btn = false
-            mp.remove_key_binding("df-mouse-left")
+            mp.remove_key_binding("df-play-mouse-back")
         end
         return
     end
@@ -965,6 +965,12 @@ render = function()
         end
     else
         local search_border_color = search_focused and "&H1414E5&" or "&H342828&"
+        local back = H.search_back_rect()
+        local search_x = back and back[3] + 10 or pad
+        if back then
+            table.insert(lines, H.rrect(back[1], back[2], back[3], back[4], 7, "&H34282E&", "00"))
+            table.insert(lines, H.txt(back[1] + 12, 68, 16, "&HFFFFFF&", "< Back", true))
+        end
         local before_caret = search_query:sub(1, caret_pos)
         local after_caret = search_query:sub(caret_pos + 1)
         local caret_char = (search_focused and caret_visible) and "|" or " "
@@ -977,15 +983,15 @@ render = function()
             display_text = string.format("{\\c&HFFFFFF&}%s{\\c&H00D4FF&}%s{\\c&HFFFFFF&}%s", ass_escape(before_caret), caret_char, ass_escape(after_caret))
         end
 
-        table.insert(lines, ass_rect(pad - 2, 56, osd_w - pad + 2, 104, search_border_color, "&H00&"))
-        table.insert(lines, ass_rect(pad, 58, osd_w - pad, 102, "&H221A1A&", "&H00&"))
+        table.insert(lines, ass_rect(search_x - 2, 56, osd_w - pad + 2, 104, search_border_color, "&H00&"))
+        table.insert(lines, ass_rect(search_x, 58, osd_w - pad, 102, "&H221A1A&", "&H00&"))
 
         if select_all and #search_query > 0 then
-            local sel_w = math.min(osd_w - pad - 20, pad + 16 + #search_query * 11)
-            table.insert(lines, ass_rect(pad + 14, 65, sel_w, 95, "&H7A3E2E&", "&H00&"))
+            local sel_w = math.min(osd_w - pad - 20, search_x + 16 + #search_query * 11)
+            table.insert(lines, ass_rect(search_x + 14, 65, sel_w, 95, "&H7A3E2E&", "&H00&"))
         end
 
-        table.insert(lines, string.format("{\\an7\\pos(%d,69)\\fs19\\b0}%s", pad + 16, display_text))
+        table.insert(lines, string.format("{\\an7\\pos(%d,69)\\fs19\\b0}%s", search_x + 16, display_text))
         local sub_hint = grid_mode
             and "[Click Card] Play/Open  [Arrows/Tab] Navigate  [B] Bookmark  [Ctrl+R] Refresh  [Ctrl+G] List  [BS] Back"
             or "[Type / Click Search] Filter  [Click/Tab] List  [B/Ctrl+B] Bookmark  [Ctrl+M] Bookmarks  [Enter/Dbl-Click] Play/Open  [BS] Back"
@@ -1601,6 +1607,11 @@ H.THEME = { background = '&H141414&', panel = '&H1B1B1B&', red = '&H1414E5&', wh
 
 function H.f(fmt, ...) return string.format((fmt:gsub('#', '\\')), ...) end
 function H.in_rect(x, y, r) return r ~= nil and x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] end
+function H.search_back_rect()
+    if view_mode == 'browse' and H.from_home and (search_focused or search_query ~= '') then
+        return { 36, 58, 130, 102 }
+    end
+end
 function H.join(t)
     if type(t) == 'string' then return t ~= '' and t or nil end
     if type(t) ~= 'table' then return nil end
@@ -2460,7 +2471,7 @@ function H.layout()
     local L = { w = w, h = h, pad = 36, top = 70, gap = 18 }
     L.ph = math.max(120, math.min(250, math.floor(h * 0.2)))
     L.pw = math.floor(L.ph * 2 / 3)
-    L.band = 36 + L.ph + 80 -- caption: title (2 lines), meta line, DUAL AUDIO pill line
+    L.band = 36 + L.ph + 98 -- reserve space for the hover actions before the next row
     L.fh = math.max(184, math.min(380, math.floor(h * 0.32)))
     L.fph = L.fh - 28
     L.fpw = math.floor(L.fph * 2 / 3)
@@ -2622,18 +2633,16 @@ function H.draw_featured(L, y, o, used, want_d, ov, pr)
         o[#o + 1] = H.txt(tx, yy + (k - 1) * 19, 14, '&HD0CAD4&', ass_escape(ln))
     end
     local bm = is_bookmarked(H.target(c))
-    local btns
-    if tw >= 470 then
-        btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 105, H.THEME.red },
-            { 'details', 'ⓘ  Info', 92, '&H2E242C&' },
-            { 'bookmark', bm and '★  My List' or '+ My List', 102, '&H2E242C&' },
-            { 'download', 'Download', 99, '&H2E242C&' }, { 'copy', 'Copy link', 99, '&H2E242C&' } }
-    else
-        btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 104, '&H1414E5&' },
-            { 'details', 'ⓘ  Info', 86, '&H2E242C&' }, { 'bookmark', bm and '★' or '☆', 40, '&H2E242C&' } }
-    end
-    local bx = tx
+    local btns = { { 'play', (c.kind == 'series') and '▶  Open' or '▶  Play', 105, H.THEME.red },
+        { 'details', 'Info', 92, '&H2E242C&' }, { 'bookmark', bm and '★ My List' or '+ My List', 102, '&H2E242C&' },
+        { 'download', 'Download', 99, '&H2E242C&' }, { 'copy', 'Copy link', 99, '&H2E242C&' } }
+    local bx = tw >= 280 and tx or x1 + 14
+    local max_width = math.max(1, math.floor(((tw >= 280 and tend or x2) - bx - 40) / #btns))
     for _, b in ipairs(btns) do
+        b[3] = math.min(b[3], max_width)
+        if b[3] < 66 and b[1] == 'download' then b[2] = '↓' end
+        if b[3] < 66 and b[1] == 'copy' then b[2] = 'Copy' end
+        if b[3] < 66 and b[1] == 'bookmark' then b[2] = '★' end
         o[#o + 1] = ass_rect(bx, by, bx + b[3], by + 36, b[4], '&H00&')
         o[#o + 1] = H.txt(bx + math.floor(b[3] / 2), by + 18, 14, '&HFFFFFF&', b[2], true, nil, 5)
         H.hits[#H.hits + 1] = { bx, by, bx + b[3], by + 36, act = b[1], card = c }
@@ -2711,9 +2720,9 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
         local my = ty + 34
         if lt ~= '' then o[#o + 1] = H.txt(x, my, 11, '&H9A94A6&', ass_escape(lt)) end
         if mr ~= '' then o[#o + 1] = H.txt(x + L.pw, my + 1, 10, '&H7EB4E8&', ass_escape(mr), true, nil, 9) end
-        if H.card_dual(c) then H.dual_pill(o, x, my + 23, 10) end
+        if H.card_dual(c) and not (sel or hov) then H.dual_pill(o, x, my + 23, 10) end
+        local iy = cy + L.ph + 62
         if sel or hov then
-            local iy = py + L.ph + 68
             o[#o + 1] = H.rrect(x + 4, iy - 4, x + L.pw - 4, iy + 29, 6, '&H141414&', '30')
             local icons = { { '▶', 'play' }, { '+', 'bookmark' }, { '↓', 'download' }, { '⧉', 'copy' } }
             for ii, icon in ipairs(icons) do
@@ -2722,7 +2731,7 @@ function H.draw_row(L, r, y, o, used, want_d, ov, pr)
                 H.hits[#H.hits + 1] = { ix, iy, ix + (L.pw - 16) / 4, iy + 27, act = icon[2], card = c, icon = true }
             end
         end
-        H.phits[#H.phits + 1] = { x, cy - 6, x + L.pw, cy + L.ph + 72, r = r, i = i }
+        H.phits[#H.phits + 1] = { zx, zy, zx + zw, iy + 29, r = r, i = i }
         want_d[#want_d + 1] = c.poster.url -- ratings for visible cards (worker caches per title)
     end
     return ov
@@ -2770,6 +2779,7 @@ function H.render_home()
     -- gateway or server unreachable (or none configured): Retry / Settings panel instead of the rows
     H.net_panel = (H.net_err ~= nil) or (not H.data and H.index_failed())
     if H.net_panel then
+        H.hits = {}
         H.draw_net_panel(L, o)
         y = L.h
     elseif not H.data then
@@ -2838,7 +2848,13 @@ function H.draw_popup(L, pr, o, used, want_d)
     local x1, y1, x2, y2 = math.floor(pr[1]), math.floor(pr[2]), math.floor(pr[3]), math.floor(pr[4])
     local P, LINE, MUTED, VAL = 18, '&H3A2C34&', '&HA89AA6&', '&HF2ECEE&'
     local cx1, cx2 = x1 + P, x2 - P
-    local by = y2 - P - 32
+    local qs = {}
+    if c.kind == 'movie' then
+        for _, q in ipairs({ '4K', '1080p', '720p' }) do
+            if c.versions[q] then qs[#qs + 1] = q end
+        end
+    end
+    local by = y2 - P - 32 - (#qs > 1 and 36 or 0)
     -- soft shadow, thin purple frame, rounded panel
     o[#o + 1] = rr(x1 - 9, y1 - 5, x2 + 9, y2 + 13, 22, '&H000000&', 'DC')
     o[#o + 1] = rr(x1 - 4, y1 - 1, x2 + 4, y2 + 7, 18, '&H000000&', 'B4')
@@ -2993,26 +3009,27 @@ function H.draw_popup(L, pr, o, used, want_d)
         btns[#btns + 1] = { 'pcopy', 'Copy link', 112, LINE }
     end
     local bx = cx1
+    local button_limit = math.max(1, math.floor((cx2 - cx1 - (#btns - 1) * 10) / #btns))
     for _, b in ipairs(btns) do
+        b[3] = math.min(b[3], button_limit)
         o[#o + 1] = rr(bx, by, bx + b[3], by + 32, 9, b[4], '00')
         o[#o + 1] = tx_(bx + b[3] / 2, by + 16, 14, '&HFFFFFF&', b[2], true, 5)
         H.hits[#H.hits + 1] = { bx, by, bx + b[3], by + 32, act = b[1], pop = true }
         bx = bx + b[3] + 10
     end
     if c.kind == 'movie' then
-        local qs = {}
-        for _, q in ipairs({ '4K', '1080p', '720p' }) do if c.versions[q] then qs[#qs + 1] = q end end
         local qw = 64
         local qx = cx2 - #qs * (qw + 8) + 8
-        if #qs > 0 and qx >= bx + 4 then
+        if #qs > 1 then
+            local qy = by + 36
             local pick = H.pick_q(c)
             for _, q in ipairs(qs) do
                 local on = (q == pick)
                 local qd = c.versions[q].dual == true
-                o[#o + 1] = rr(qx, by + 3, qx + qw, by + 29, 13, on and '&H1414E5&' or '&H2E2630&', '00')
-                o[#o + 1] = tx_(qx + qw / 2, by + 16, 13, on and '&HFFFFFF&' or (qd and '&H6CC8F5&' or '&HC8BEC6&'), q, true, 5)
-                if qd then o[#o + 1] = rr(qx + qw / 2 - 9, by + 25, qx + qw / 2 + 9, by + 27, 1, '&H4CB4F0&', '00') end
-                H.hits[#H.hits + 1] = { qx, by + 3, qx + qw, by + 29, act = 'pq', q = q, pop = true }
+                o[#o + 1] = rr(qx, qy + 3, qx + qw, qy + 29, 13, on and '&H1414E5&' or '&H2E2630&', '00')
+                o[#o + 1] = tx_(qx + qw / 2, qy + 16, 13, on and '&HFFFFFF&' or (qd and '&H6CC8F5&' or '&HC8BEC6&'), q, true, 5)
+                if qd then o[#o + 1] = rr(qx + qw / 2 - 9, qy + 25, qx + qw / 2 + 9, qy + 27, 1, '&H4CB4F0&', '00') end
+                H.hits[#H.hits + 1] = { qx, qy + 3, qx + qw, qy + 29, act = 'pq', q = q, pop = true }
                 qx = qx + qw + 8
             end
         end
@@ -3093,6 +3110,7 @@ end
 function H.close_popup(now)
     if H.close_timer then H.close_timer:kill() H.close_timer = nil end
     if not H.popup then return end
+    H.clear_control_focus()
     if now then
         if H.fade_timer then H.fade_timer:kill() H.fade_timer = nil end
         H.popup = nil
@@ -3344,6 +3362,7 @@ function H.send_download_command(command)
     return true
 end
 function H.action_close()
+    H.clear_control_focus()
     H.action = nil
     H.action_hits = {}
     H.action_ov:remove()
@@ -3428,6 +3447,7 @@ function H.action_draw()
     H.action_ov:update()
 end
 function H.action_open(kind, card)
+    H.clear_control_focus()
     if kind == 'downloads' then H.action = { kind = kind } H.action_draw() return end
     local target = H.video_target(card)
     local chosen = card and H.target(card)
@@ -3625,48 +3645,53 @@ require('mp.options').read_options(H.debug_opts, 'rmm')
 if H.debug_opts.debug then mp.msg.info('rmm debug enabled') end
 
 function H.debug_hit(name)
-    if H.debug_opts.debug and H.debug_click_trace then H.debug_click_trace.hit = name end
+    if H.debug_click_trace then H.debug_click_trace.hit = name end
 end
 
-function H.debug_mouse(handler, mx, my)
-    if not H.debug_opts.debug then return handler(mx, my) end
-    local w, h = mp.get_osd_size()
-    local dims = mp.get_property_native('osd-dimensions') or {}
-    local drawn_w, drawn_h = get_osd_size()
+function H.debug_mouse(handler, mx, my, source)
     local mode = active and view_mode or 'player'
     local scroll = view_mode == 'home' and (H.lib_active and H.lrow0 or H.vscroll) or scroll_offset
     local trace = { hit = 'none' }
     H.debug_click_trace = trace
     local ok, err = pcall(handler, mx, my)
     H.debug_click_trace = nil
+    if not ok then mp.msg.error('action=' .. trace.hit .. ' err: ' .. tostring(err)) end
+    if not H.debug_opts.debug then return end
+    local w, h = mp.get_osd_size()
+    local dims = mp.get_property_native('osd-dimensions') or {}
+    local drawn_w, drawn_h = get_osd_size()
     mp.msg.info(string.format(
-        'click x=%s y=%s osd=%sx%s window=%sx%s scroll=%s hit=%s view=%s osd-dimensions=%sx%s draw=%sx%s dpi=%s input-cursor=%s',
+        'click x=%s y=%s osd=%sx%s window=%sx%s scroll=%s hit=%s view=%s osd-dimensions=%sx%s draw=%sx%s dpi=%s input-cursor=%s source=%s',
         tostring(mx), tostring(my), tostring(w), tostring(h),
         mp.get_property('osd-width', '?'), mp.get_property('osd-height', '?'), tostring(scroll), trace.hit, mode,
         tostring(dims.w), tostring(dims.h), tostring(drawn_w), tostring(drawn_h),
-        mp.get_property('display-hidpi-scale', '?'), mp.get_property('input-cursor', '?')))
-    if trace.hit ~= 'none' or not ok then
-        mp.msg[ok and 'info' or 'error']('action=' .. trace.hit .. (ok and ' ok' or ' err'))
-    end
-    if not ok then error(err, 0) end
+        mp.get_property('display-hidpi-scale', '?'), mp.get_property('input-cursor', '?'), source or 'mouse'))
+    if ok and trace.hit ~= 'none' then mp.msg.info('action=' .. trace.hit .. ' ok') end
 end
 
 function H.bind_ui(register, key, name, handler, flags)
-    if H.debug_opts.debug and key ~= 'MBTN_LEFT' then
-        local original = handler
-        handler = function(event)
+    return register(key, name, function(event)
+        if H.debug_opts.debug then
             local kind = type(event) == 'table' and event.event or 'press'
             -- Do not log typed characters, clipboard contents, or search text.
-            if key == 'ANY_UNICODE' and kind ~= 'down' and kind ~= 'repeat' and kind ~= 'press' then
-                return original(event)
+            if key ~= 'ANY_UNICODE' or kind == 'down' or kind == 'repeat' or kind == 'press' then
+                mp.msg.info('key=' .. key .. ' binding=' .. name .. ' event=' .. tostring(kind))
             end
-            mp.msg.info('key=' .. key .. ' binding=' .. name .. ' event=' .. tostring(kind))
-            local ok, err = pcall(original, event)
-            mp.msg[ok and 'info' or 'error']('action=' .. name .. (ok and ' ok' or ' err'))
-            if not ok then error(err, 0) end
         end
-    end
-    return register(key, name, handler, flags)
+        local ok, err = pcall(handler, event)
+        if not ok then mp.msg.error('action=' .. name .. ' err: ' .. tostring(err))
+        elseif H.debug_opts.debug then mp.msg.info('action=' .. name .. ' ok') end
+    end, flags)
+end
+
+function H.bind_mouse(handler, name)
+    mp.add_forced_key_binding('MBTN_LEFT', name or 'df-mouse-left', function(event)
+        if not event or (event.event ~= 'up' and event.event ~= 'press') or event.canceled then return end
+        local mx, my = mp.get_mouse_pos()
+        if not mx or not my then return end
+        H.clear_control_focus()
+        H.debug_mouse(handler, mx, my)
+    end, { complex = true })
 end
 
 function H.act(h)
@@ -3678,7 +3703,7 @@ function H.act(h)
     elseif a == 'feat_prev' or a == 'feat_next' then H.feat_step(a == 'feat_next' and 1 or -1)
     elseif a == 'left' or a == 'right' then H.page(h.r, a == 'right' and 1 or -1)
     elseif a == 'search' then H.start_search('')
-    elseif a == 'home' then H.go_home()
+    elseif a == 'home' or a == 'search-back' then H.go_home()
     elseif a == 'movies' or a == 'tv' then
         for ri, row in ipairs(H.rows or {}) do
             if row.id == (a == 'movies' and 'recent_movies' or 'tv') then H.row, H.vscroll = ri, ri render() break end
@@ -3739,10 +3764,6 @@ function H.click(x, y)
         end
         return
     end
-    for k = #H.hits, 1, -1 do
-        local b = H.hits[k]
-        if b.icon and H.in_rect(x, y, b) then return H.act(b) end
-    end
     if H.popup and H.prect and H.in_rect(x, y, H.prect) then
         for k = #H.hits, 1, -1 do
             local h = H.hits[k]
@@ -3750,13 +3771,17 @@ function H.click(x, y)
         end
         return
     end
+    -- Buttons are drawn over cards; a card must not steal their clicks.
+    for k = #H.hits, 1, -1 do
+        local b = H.hits[k]
+        if not b.pop and H.in_rect(x, y, b) then
+            if H.popup then H.kill_popup() render() end
+            return H.act(b)
+        end
+    end
     local h = H.hit_card(x, y)
     if h then return H.click_card(h) end
     if H.popup then H.kill_popup() render() end
-    for k = #H.hits, 1, -1 do
-        local b = H.hits[k]
-        if not b.pop and H.in_rect(x, y, b) then return H.act(b) end
-    end
 end
 -- ===================== Library layout (default homepage) =====================
 -- Slim header, fixed sidebar (BROWSE: Home / Movies / TV Series / Anime; FILTERS: quality, audio, type; LIBRARY:
@@ -4376,6 +4401,12 @@ function H.render_gw()
     local right = searching and 'Searching…' or (status_msg or '')
     if search_focused or search_query ~= '' then
         local x1, x2, y1, y2 = L.gx0, L.gx1, L.hh + 7, L.hh + 33
+        if H.search_back_rect() then
+            o[#o + 1] = H.rrect(x1, y1, x1 + 74, y2, 7, C.side, '00')
+            o[#o + 1] = H.lt(x1 + 10, y1 + 13, 13, C.text, '< Back', true, 4)
+            H.hits[#H.hits + 1] = { x1, y1, x1 + 74, y2, act = 'search-back' }
+            x1 = x1 + 82
+        end
         o[#o + 1] = H.rrect(x1, y1, x2, y2, 8, search_focused and C.acc or C.line, '00')
         o[#o + 1] = H.rrect(x1 + 1, y1 + 1, x2 - 1, y2 - 1, 7, C.side, '00')
         H.licon(o, 'search', x1 + 10, y1 + 6, C.acc, C.side)
@@ -4507,17 +4538,15 @@ function H.bind()
         mp.remove_key_binding(n)
     end
     local function B(k, n, f, rep) H.bind_ui(mp.add_forced_key_binding, k, n, f, rep and { repeatable = true } or nil) end
-    B('MBTN_LEFT', 'df-mouse-left', function()
-        local mx, my = mp.get_mouse_pos()
-        if mx then H.debug_mouse(H.click, mx, my) end
-    end)
-    B('UP', 'df-up', function() H.move(-1, 0) end, true)
-    B('DOWN', 'df-down', function() H.move(1, 0) end, true)
-    B('LEFT', 'df-left', function() H.move(0, -1) end, true)
-    B('RIGHT', 'df-right', function() H.move(0, 1) end, true)
+    H.bind_mouse(H.click)
+    B('UP', 'df-up', function() if not H.control_key('up') then H.move(-1, 0) end end, true)
+    B('DOWN', 'df-down', function() if not H.control_key('down') then H.move(1, 0) end end, true)
+    B('LEFT', 'df-left', function() if not H.control_key('left') then H.move(0, -1) end end, true)
+    B('RIGHT', 'df-right', function() if not H.control_key('right') then H.move(0, 1) end end, true)
     B('WHEEL_UP', 'df-wheel-up', function() H.move(-1, 0) end)
     B('WHEEL_DOWN', 'df-wheel-down', function() H.move(1, 0) end)
     B('ENTER', 'df-enter', function()
+        if H.control_key('enter') then return end
         if H.net_panel then return H.retry() end
         if H.lib_active and H.lfocus == 'side' then
             local s = H.LSIDE[H.lside]
@@ -4533,6 +4562,7 @@ function H.bind()
         else H.row, H.vscroll = H.first_row(), 0 render() end
     end)
     B('ESC', 'df-esc', function()
+        H.clear_control_focus()
         if H.action then H.action_close()
         elseif mp.get_property_bool('fullscreen') then mp.set_property_bool('fullscreen', false)
         elseif H.popup then H.close_popup(true)
@@ -4547,13 +4577,8 @@ function H.bind()
         H.row, H.vscroll = H.first_row(), 0 render()
     end)
     -- library layout: Tab = sidebar <-> grid, Ctrl+S = sort, Ctrl+O = classic row homepage <-> library
-    B('TAB', 'df-tab', function()
-        if not H.lib_active then return end
-        H.kill_popup()
-        H.lfocus = (H.lfocus == 'side') and 'grid' or 'side'
-        if H.lfocus == 'grid' then H.lfly, H.lkbd = false, true end
-        render()
-    end)
+    B('TAB', 'df-tab', function() H.control_key('tab') end)
+    B('Shift+TAB', 'df-prev-tab', function() H.control_key('shift-tab') end)
     B('CTRL+s', 'df-lsort', function() if H.lib_active then H.lsort_cycle() end end)
     B('CTRL+o', 'df-lclassic', function() H.kill_popup() H.libmode = not H.libmode clear_poster_overlays() render() end)
     B('CTRL+b', 'df-bookmark-ctrl', function() H.bookmark((H.popup and H.popup.card) or H.cur_card()) end)
@@ -4582,6 +4607,132 @@ function H.bind()
     end, { repeatable = true, complex = true })
 end
 
+H.control_ov = mp.create_osd_overlay('ass-events')
+H.control_ov.z = 100
+function H.clear_control_focus()
+    if not H.control_focus then return end
+    H.control_focus = nil
+    H.control_ov:remove()
+end
+
+function H.control_regions()
+    local w, h = get_osd_size()
+    local regions = {}
+    local function add(x1, y1, x2, y2)
+        x1, y1 = math.max(0, x1), math.max(0, y1)
+        x2, y2 = math.min(w, x2), math.min(h, y2)
+        if x1 < x2 and y1 < y2 then regions[#regions + 1] = { x1, y1, x2, y2 } end
+    end
+    local function add_hits(hits, accept)
+        for _, hit in ipairs(hits or {}) do
+            if not accept or accept(hit) then add(hit[1], hit[2], hit[3], hit[4]) end
+        end
+    end
+    if H.action then add_hits(H.action_hits)
+    elseif H.popup and H.popup.pinned then add_hits(H.hits, function(hit) return hit.pop end)
+    elseif view_mode == 'home' or H.gw_on() then
+        add_hits(H.hits, function(hit) return not hit.pop end)
+        if not H.net_panel then
+            for _, card in ipairs(H.phits or {}) do
+                -- The upper portion is the poster, separate from the action strip.
+                add(card[1], card[2], card[3], math.min(card[4], card[2] + 96))
+            end
+        end
+    else
+        local edge = w - 36
+        for _, span in ipairs({ {630,586}, {578,488}, {480,396}, {388,252}, {244,98}, {90,0} }) do
+            add(edge - span[1], 14, edge - span[2], 46)
+        end
+        if view_mode == 'bookmarks' then
+            if confirm_clear_all then
+                add(edge - 252, 64, edge - 102, 96)
+                add(edge - 94, 64, edge - 10, 96)
+            else
+                add(46, 64, 140, 96)
+                add(edge - 224, 64, edge - 114, 96)
+                add(edge - 106, 64, edge - 10, 96)
+            end
+        else
+            local back = H.search_back_rect()
+            if back then add(back[1], back[2], back[3], back[4]) end
+            add(back and back[3] + 10 or 36, 56, edge, 104)
+        end
+        if grid_mode then
+            local layout = get_grid_layout(w, h)
+            for i = scroll_offset + 1, math.min(#items, scroll_offset + layout.max_cards) do
+                local slot = i - scroll_offset - 1
+                local x = layout.grid_x0 + slot % layout.cols * (layout.card_w + layout.gap_x)
+                local y = layout.start_y + math.floor(slot / layout.cols) * (layout.card_h + layout.gap_y)
+                local right, icons = x + layout.card_w, y + layout.poster_h + 43
+                add(x, y + 27, right, icons)
+                add(right - 30, y, right, y + 26)
+                local item = items[i]
+                if item.isMedia or item.isSub or item.isDir then
+                    add(right - 50, icons, right - 27, icons + 22)
+                    add(right - 27, icons, right, icons + 22)
+                end
+            end
+        else
+            for i = scroll_offset + 1, math.min(#items, scroll_offset + get_max_rows(h)) do
+                local y = 144 + (i - scroll_offset - 1) * 46
+                add(36, y, edge - 90, y + 42)
+                local item = items[i]
+                if view_mode == 'bookmarks' then add(edge - 90, y, edge - 10, y + 42)
+                elseif item.isMedia or item.isSub or item.isDir then
+                    add(edge - 76, y, edge - 43, y + 42)
+                    add(edge - 43, y, edge, y + 42)
+                end
+            end
+        end
+    end
+    table.sort(regions, function(a, b) return a[2] == b[2] and a[1] < b[1] or a[2] < b[2] end)
+    return regions, w, h
+end
+
+function H.control_key(key)
+    local modal = H.action or (H.popup and H.popup.pinned)
+    local tab = key == 'tab' or key == 'shift-tab'
+    if not H.control_focus and not modal and not tab then return false end
+    local regions, w, h = H.control_regions()
+    local n = #regions
+    if n == 0 then H.clear_control_focus() return true end
+    local old = H.control_focus
+    local i = old and math.min(old, n) or (key == 'shift-tab' and n or 1)
+    if key == 'enter' then
+        local r = regions[i]
+        local x, y = math.floor((r[1] + r[3]) / 2), math.floor((r[2] + r[4]) / 2)
+        H.clear_control_focus()
+        local dispatch = view_mode == 'home' and H.click or function(mx, my) H.browse_mouse(mx, my, true) end
+        H.debug_mouse(dispatch, x, y, 'keyboard')
+        return true
+    end
+    if old and tab then
+        i = (i - 1 + (key == 'tab' and 1 or -1)) % n + 1
+    elseif old then
+        local current, best = regions[i], math.huge
+        for j, r in ipairs(regions) do
+            local dx = (r[1] + r[3] - current[1] - current[3]) / 2
+            local dy = (r[2] + r[4] - current[2] - current[4]) / 2
+            local primary, cross
+            if key == 'left' or key == 'right' then primary, cross = (key == 'left' and -dx or dx), math.abs(dy)
+            else primary, cross = (key == 'up' and -dy or dy), math.abs(dx) end
+            local distance = primary + cross * 3
+            if primary > 1 and distance < best then i, best = j, distance end
+        end
+    end
+    H.control_focus = i
+    local r = regions[i]
+    H.control_ov.res_x, H.control_ov.res_y = w, h
+    H.control_ov.data = table.concat({
+        ass_rect(r[1], r[2], r[3], r[2] + 2, '&HFFFFFF&'),
+        ass_rect(r[1], r[4] - 2, r[3], r[4], '&HFFFFFF&'),
+        ass_rect(r[1], r[2], r[1] + 2, r[4], '&HFFFFFF&'),
+        ass_rect(r[3] - 2, r[2], r[3], r[4], '&HFFFFFF&'),
+    }, '\n')
+    H.control_ov:update()
+    return true
+end
+
 -- Shared by the mouse path and the diagnostic's direct handler checks.
 function H.browse_control(name)
     H.debug_hit(name)
@@ -4596,7 +4747,7 @@ function H.browse_control(name)
         grid_mode = not grid_mode
         if not grid_mode then clear_poster_overlays() end
         render()
-    elseif name == 'browse-home' then H.go_home()
+    elseif name == 'browse-home' or name == 'search-back' then H.go_home()
     elseif name == 'browse-my-list' then toggle_bookmarks_view()
     elseif name == 'browse-bookmark' then toggle_bookmark_selected()
     elseif name == 'my-list-back' then close_bookmarks()
@@ -4625,7 +4776,20 @@ function H.browse_grid_action(name, i)
     end
 end
 
-local function handle_mouse_click(mx, my)
+function H.back_from_browse()
+    if #history > 0 then
+        local prev = table.remove(history)
+        current_url, items, selected, scroll_offset = prev.url, prev.items, prev.selected, prev.scroll
+        search_query, caret_pos = prev.query or "", prev.caret or #(prev.query or "")
+        status_msg = string.format("%d items", #items)
+        render()
+        return true
+    end
+    if H.from_home then H.go_home() return true end
+    return false
+end
+
+local function handle_mouse_click(mx, my, keyboard)
     local osd_w, osd_h = get_osd_size()
     if not mx or not my then return end
     if H.action then return H.click(mx, my) end
@@ -4641,7 +4805,7 @@ local function handle_mouse_click(mx, my)
     end
 
     if not active then
-        if mx >= 20 and mx <= 210 and my >= 18 and my <= 56 then
+        if H.in_rect(mx, my, TB_BACK) then
             H.debug_hit('playback-back')
             return_to_browse_from_playback()
         end
@@ -4706,7 +4870,7 @@ local function handle_mouse_click(mx, my)
             return
         end
     elseif mx >= pad and mx <= osd_w - pad and my >= 56 and my <= 104 then
-        return H.browse_control('browse-search-field')
+        return H.browse_control(H.in_rect(mx, my, H.search_back_rect()) and 'search-back' or 'browse-search-field')
     end
 
     if grid_mode then
@@ -4761,7 +4925,7 @@ local function handle_mouse_click(mx, my)
                 end
                 search_focused = false
                 local now = mp.get_time()
-                if target == last_click_row and (now - last_click_time) < 0.45 then
+                if keyboard or (target == last_click_row and (now - last_click_time) < 0.45) then
                     activate_item(items[target])
                 else
                     selected = target
@@ -4773,13 +4937,14 @@ local function handle_mouse_click(mx, my)
         end
     end
 end
+H.browse_mouse = handle_mouse_click
 
 -- Exercise the real render/dispatch paths without playing files, changing the
 -- clipboard, writing user data, or contacting a gateway.
 function H.run_selftest(mode, width, height)
     if not H.debug_opts.debug then return mp.msg.warn('rmm-selftest requires rmm-debug=yes') end
-    if mode ~= 'handlers' and mode ~= 'clicks' and mode ~= 'all' then
-        return mp.msg.error('Usage: rmm-selftest [handlers|clicks|all] [width height]')
+    if mode ~= 'handlers' and mode ~= 'clicks' and mode ~= 'keyboard' and mode ~= 'all' then
+        return mp.msg.error('Usage: rmm-selftest [handlers|clicks|keyboard|all] [width height]')
     end
     local w, h = get_osd_size()
     w, h = tonumber(width) or w, tonumber(height) or h
@@ -4792,7 +4957,7 @@ function H.run_selftest(mode, width, height)
     local saved_active, saved_view, saved_grid = active, view_mode, grid_mode
     local saved_items, saved_selected, saved_scroll = items, selected, scroll_offset
     local saved_bookmarks, saved_bookmark_map = bookmarks, bookmark_map
-    local saved_focus, saved_all, saved_caret, saved_status = search_focused, select_all, caret_pos, status_msg
+    local saved_focus, saved_all, saved_caret, saved_status, saved_query = search_focused, select_all, caret_pos, status_msg, search_query
     local saved_clear = confirm_clear_all
     local saved_refresh, saved_clear_art = request_visible_posters, clear_poster_overlays
     local saved_toggle, saved_bookmark, saved_back = toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks
@@ -4846,12 +5011,15 @@ function H.run_selftest(mode, width, height)
         end
         H.read_json = function(path) if path == H.DOWNLOAD_STATE then return { jobs = jobs } end end
         H.action_ov = { update = function() end, remove = function() end }
+        H.control_ov = { update = function() end, remove = function() end }
+        H.debug_opts = { debug = false }
         H.debug_hit = function(name) dispatched = name end
 
         local function prepare(scene)
             active, view_mode, grid_mode = true, 'home', true
             items, selected, scroll_offset = files, 1, 0
             search_focused, select_all, caret_pos, confirm_clear_all = false, false, 0, false
+            H.control_focus, H.from_home, search_query = nil, false, ''
             H.libmode, H.net_err, H.popup, H.action, H.banner = false, nil, nil, nil, nil
             H.close_timer, H.fade_timer, H.hover_timer, H.hover_draw = nil, nil, nil, nil
             H.rows, H.featured, H.cols, H.hscroll, H.qpick, H.watch = {}, {}, {}, {}, {}, {}
@@ -4865,17 +5033,40 @@ function H.run_selftest(mode, width, height)
             if scene == 'search' or scene == 'my-list' or scene == 'playback' then
                 active = scene ~= 'playback'
                 view_mode = scene == 'search' and 'browse' or 'bookmarks'
+                if scene == 'search' then H.from_home, search_query = true, 'fixture' end
                 return
             end
-            if scene == 'row' or scene == 'row-left' then
+            if scene == 'row' or scene == 'row-left' or scene == 'row-hover' then
                 -- Draw at the scrolled row, independent of the hero height.
                 H.row, H.vscroll = 1, 1
                 if scene == 'row-left' then H.cols[1] = H.layout().ncols + 1 end
             end
             H.render_home()
-            if scene == 'detail' then
+            if scene == 'row-hover' then
+                -- Drive hover like the app: moving from the poster into its
+                -- action strip must keep that card's controls registered.
+                local card = assert(H.phits[2], 'second row card unavailable')
+                local previous_render = render
+                render = H.render_home
+                H.mouse({ x = (card[1] + card[3]) / 2, y = card[2] + 30, hover = true })
+                local strip
+                for _, hit in ipairs(H.hits) do
+                    if hit.icon and hit.act == 'copy' and H.target(hit.card).url == files[2].url then strip = hit break end
+                end
+                if strip then H.mouse({ x = (strip[1] + strip[3]) / 2, y = (strip[2] + strip[4]) / 2, hover = true }) end
+                render = previous_render
+            elseif scene == 'detail' or scene == 'detail-overlap' then
                 H.click_card(assert(H.hit_card(H.phits[1][1], H.phits[1][2]), 'no featured card'))
                 H.render_home()
+                if scene == 'detail-overlap' then
+                    for _, hit in ipairs(H.hits) do
+                        if hit.act == 'pclose' then
+                            H.hits[#H.hits + 1] = { hit[1], hit[2], hit[3], hit[4],
+                                act = 'copy', icon = true, card = H.popup.card }
+                            break
+                        end
+                    end
+                end
             elseif scene == 'download' or scene == 'copy' or scene == 'downloads' then
                 H.action = { kind = scene, files = files, sizes = {}, selected = 1, page = 0 }
                 H.action_draw()
@@ -4908,6 +5099,7 @@ function H.run_selftest(mode, width, height)
         add('row', 'card.my-list', 'bookmark', 'my-list-toggle', 'icon')
         add('row', 'card.download', 'download', 'open:download', 'icon')
         add('row', 'card.copy-link', 'copy', 'open:copy', 'icon')
+        add('row-hover', 'card.hover-to-copy', 'copy', 'open:copy', 'icon')
         add('row', 'card.open', 'card', function() return equal(H.popup and H.popup.key, '1:1') end, 'card')
         add('row-left', 'row.previous', 'left', function() return equal(H.hscroll[1], 0) end)
         add('row', 'row.next', 'right', function() return equal(H.hscroll[1], H.L.ncols) end)
@@ -4918,6 +5110,7 @@ function H.run_selftest(mode, width, height)
         add('detail', 'detail.quality', 'pq', function() return equal(H.qpick['test-1'], '720p') end)
         cases[#cases].handler_only = { act = 'pq', q = '720p' }
         add('detail', 'detail.close', 'pclose', function() return equal(H.popup, nil) end)
+        add('detail-overlap', 'detail.close-over-card-action', 'pclose', function() return equal(H.popup, nil) end)
 
         local edge = w - 36
         local function header(name, action, left, right, check)
@@ -4930,8 +5123,8 @@ function H.run_selftest(mode, width, height)
         header('refresh', 'refresh', 578, 488, 'refresh')
         header('settings', 'settings', 630, 586, 'settings')
         add('search', 'search.field', 'browse-search-field', function() return equal(search_focused, true) end,
-            'browse', { 36, 56, edge, 104 })
-        add('search', 'search.back', 'search-back', 'back', 'browse')
+            'browse', { 140, 56, edge, 104 })
+        add('search', 'search.back', 'search-back', 'home', 'browse')
         local grid = get_grid_layout(w, h)
         local gx, gy = grid.grid_x0, grid.start_y
         local gx2, iy = gx + grid.card_w, gy + 43 + grid.poster_h
@@ -4944,7 +5137,7 @@ function H.run_selftest(mode, width, height)
         add('search', 'search.result-copy', 'browse-card-copy', 'open:copy', 'result',
             { gx2 - 27, iy, gx2, iy + 22 })
         add('my-list', 'my-list.back', 'my-list-back', 'back', 'browse', { 46, 64, 140, 96 })
-        add('playback', 'playback.back', 'playback-back', 'playback-back', 'playback', { 20, 18, 210, 56 })
+        add('playback', 'playback.back', 'playback-back', 'playback-back', 'playback', TB_BACK)
 
         local function closed() return equal(H.action, nil) end
         local function dialog(scene, name, command, check, occurrence)
@@ -4974,11 +5167,13 @@ function H.run_selftest(mode, width, height)
         local function region_for(case)
             if case.region then return case.region end
             if case.kind == 'card' then return H.phits[1] end
+            if case.action == 'search-back' then return H.search_back_rect() end
             local count = 0
             for _, hit in ipairs(case.kind == 'dialog' and H.action_hits or H.hits) do
                 local matches = hit.command == case.action or (hit.act == case.action
                     and not not hit.icon == (case.kind == 'icon')
                     and (case.action ~= 'pq' or hit.q == '720p'))
+                if matches and case.scene == 'row-hover' then matches = H.target(hit.card).url == files[2].url end
                 if matches then
                     count = count + 1
                     if count == (case.occurrence or 1) then return hit end
@@ -5001,18 +5196,37 @@ function H.run_selftest(mode, width, height)
                 elseif case.kind == 'result' then H.browse_grid_action(case.action, 1)
                 elseif case.kind == 'playback' then return_to_browse_from_playback()
                 else H.act(region) end
-            else
+            elseif kind == 'clicks' then
                 local x = math.floor((region[1] + region[3]) / 2)
                 local y = math.floor((region[2] + region[4]) / 2)
                 if x < 0 or x >= w or y < 0 or y >= h then return false, 'center outside viewport' end
                 if view_mode == 'home' then H.click(x, y) else handle_mouse_click(x, y) end
                 local expected = case.kind == 'dialog' and 'dialog-' .. case.action:match('^[^:]+') or case.action
                 if dispatched ~= expected then return false, string.format('center %.0f,%.0f hit=%s expected=%s', x, y, dispatched or 'none', expected) end
+            elseif case.kind == 'playback' then
+                return_to_browse_from_playback() -- Playback binds this directly to Backspace.
+            else
+                local nearest, distance
+                for i, r in ipairs(H.control_regions()) do
+                    local x, y = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
+                    if H.in_rect(x, y, region) then
+                        local score = 0
+                        for j = 1, 4 do score = score + math.abs(r[j] - region[j]) end
+                        if not distance or score < distance then nearest, distance = i, score end
+                    end
+                end
+                if not nearest then return false, 'not keyboard focusable' end
+                H.control_focus = nearest
+                H.control_key('enter')
+                local expected = case.kind == 'dialog' and 'dialog-' .. case.action:match('^[^:]+') or case.action
+                if dispatched ~= expected then
+                    return false, 'focus dispatched ' .. tostring(dispatched) .. ' instead of ' .. expected
+                end
             end
             return case.check()
         end
         mp.msg.info(string.format('rmm-selftest mode=%s viewport=%dx%d', mode, w, h))
-        for _, kind in ipairs(mode == 'all' and { 'handlers', 'clicks' } or { mode }) do
+        for _, kind in ipairs(mode == 'all' and { 'handlers', 'clicks', 'keyboard' } or { mode }) do
             for _, case in ipairs(cases) do
                 local ran, pass, reason = pcall(run, case, kind)
                 if ran and pass then
@@ -5031,7 +5245,8 @@ function H.run_selftest(mode, width, height)
     active, view_mode, grid_mode = saved_active, saved_view, saved_grid
     items, selected, scroll_offset = saved_items, saved_selected, saved_scroll
     bookmarks, bookmark_map = saved_bookmarks, saved_bookmark_map
-    search_focused, select_all, caret_pos, status_msg = saved_focus, saved_all, saved_caret, saved_status
+    search_focused, select_all, caret_pos, status_msg, search_query =
+        saved_focus, saved_all, saved_caret, saved_status, saved_query
     confirm_clear_all = saved_clear
     request_visible_posters, clear_poster_overlays = saved_refresh, saved_clear_art
     toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks = saved_toggle, saved_bookmark, saved_back
@@ -5046,6 +5261,11 @@ mp.register_script_message('rmm-selftest', function(mode, width, height)
 end)
 
 function update_keybindings()
+    H.clear_control_focus()
+    if active then
+        hovering_back_btn = false
+        mp.remove_key_binding('df-play-mouse-back')
+    end
     if not (active and view_mode == "home") then
         H.lib_active = false
         mp.remove_key_binding("df-lsort")
@@ -5060,10 +5280,7 @@ function update_keybindings()
             mp.remove_key_binding(n)
         end
 
-        mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", function()
-            local mx, my = mp.get_mouse_pos()
-            H.debug_mouse(handle_mouse_click, mx, my)
-        end)
+        H.bind_mouse(handle_mouse_click)
         H.bind_ui(mp.add_forced_key_binding, "WHEEL_UP", "df-wheel-up", function()
             if #items == 0 then return end
             if grid_mode then
@@ -5090,6 +5307,7 @@ function update_keybindings()
         end)
 
         H.bind_ui(mp.add_forced_key_binding, "UP", "df-up", function()
+            if H.control_key('up') then return end
             if #items == 0 then return end
             if grid_mode then
                 local osd_w, osd_h = get_osd_size()
@@ -5103,6 +5321,7 @@ function update_keybindings()
             render()
         end, { repeatable = true })
         H.bind_ui(mp.add_forced_key_binding, "DOWN", "df-down", function()
+            if H.control_key('down') then return end
             if #items == 0 then return end
             local osd_w, osd_h = get_osd_size()
             if grid_mode then
@@ -5121,6 +5340,7 @@ function update_keybindings()
             render()
         end, { repeatable = true })
         H.bind_ui(mp.add_forced_key_binding, "LEFT", "df-left", function()
+            if H.control_key('left') then return end
             if view_mode == "browse" and search_focused and #search_query > 0 then
                 if caret_pos > 0 then
                     select_all = false
@@ -5136,6 +5356,7 @@ function update_keybindings()
             end
         end, { repeatable = true })
         H.bind_ui(mp.add_forced_key_binding, "RIGHT", "df-right", function()
+            if H.control_key('right') then return end
             if view_mode == "browse" and search_focused and #search_query > 0 then
                 if caret_pos < #search_query then
                     select_all = false
@@ -5170,12 +5391,8 @@ function update_keybindings()
             end
         end)
         H.bind_ui(mp.add_forced_key_binding, "F2", "df-allrel", H.toggle_all)
-        H.bind_ui(mp.add_forced_key_binding, "TAB", "df-tab", function()
-            if view_mode == "browse" then
-                search_focused = not search_focused
-                render()
-            end
-        end)
+        H.bind_ui(mp.add_forced_key_binding, "TAB", "df-tab", function() H.control_key('tab') end)
+        H.bind_ui(mp.add_forced_key_binding, "Shift+TAB", "df-prev-tab", function() H.control_key('shift-tab') end)
         H.bind_ui(mp.add_forced_key_binding, "DEL", "df-del", function()
             if view_mode == "bookmarks" and items[selected] then
                 remove_bookmark_at(selected)
@@ -5210,6 +5427,7 @@ function update_keybindings()
             end
         end)
         H.bind_ui(mp.add_forced_key_binding, "ENTER", "df-enter", function()
+            if H.control_key('enter') then return end
             if view_mode == "browse" and H.popup then H.activate(H.popup.card) return end
             if view_mode == "bookmarks" and confirm_clear_all then
                 clear_all_bookmarks()
@@ -5239,22 +5457,13 @@ function update_keybindings()
                 end
                 return
             end
-            if #history > 0 then
-                local prev = table.remove(history)
-                current_url = prev.url
-                items = prev.items
-                selected = prev.selected
-                scroll_offset = prev.scroll
-                search_query = prev.query or ""
-                caret_pos = prev.caret or #search_query
-                status_msg = string.format("%d items", #items)
-                render()
-            elseif H.from_home then
-                H.go_home()
-            end
+            H.back_from_browse()
         end, { repeatable = true })
         H.bind_ui(mp.add_forced_key_binding, "ESC", "df-esc", function()
+            H.clear_control_focus()
             if H.action then H.action_close() return end
+            if view_mode == "browse" and H.popup and H.popup.pinned then H.close_popup(true) return end
+            if H.search_back_rect() then H.browse_control('search-back') return end
             -- fullscreen chosen during playback carries over to browsing; Esc leaves it first
             if mp.get_property_bool("fullscreen") then mp.set_property_bool("fullscreen", false) return end
             if view_mode == "browse" and H.popup then H.close_popup(true) return end
@@ -5272,7 +5481,7 @@ function update_keybindings()
                 caret_pos = 0
                 search_focused = true
                 do_search("", false)
-            else
+            elseif not H.back_from_browse() then
                 active = false
                 sync_uosc()
                 update_keybindings()
@@ -5348,7 +5557,7 @@ function update_keybindings()
             "df-home", "df-enter", "df-back", "df-esc", "df-search", "df-type",
             "df-wheel-up", "df-wheel-down", "df-mouse-left",
             "df-bookmark-ctrl", "df-bookmarks-view", "df-grid-toggle", "df-refresh-posters",
-            "df-tab", "df-del", "df-kp-del"
+            "df-tab", "df-prev-tab", "df-del", "df-kp-del"
         }) do
             mp.remove_key_binding(name)
         end
@@ -5411,15 +5620,9 @@ mp.observe_property("mouse-pos", "native", function(_, pos)
     if over_back ~= hovering_back_btn then
         hovering_back_btn = over_back
         if over_back then
-            mp.add_forced_key_binding("MBTN_LEFT", "df-mouse-left", function()
-                local mx, my = mp.get_mouse_pos()
-                H.debug_mouse(function()
-                    H.debug_hit('playback-back')
-                    return_to_browse_from_playback()
-                end, mx, my)
-            end)
+            H.bind_mouse(handle_mouse_click, 'df-play-mouse-back')
         else
-            mp.remove_key_binding("df-mouse-left")
+            mp.remove_key_binding("df-play-mouse-back")
         end
         render_playback_bar()
     end
@@ -5498,6 +5701,7 @@ mp.register_event("end-file", function(ev)
 end)
 
 mp.observe_property("osd-dimensions", "native", function()
+    H.clear_control_focus()
     if active then render() else render_playback_bar() end
 end)
 
