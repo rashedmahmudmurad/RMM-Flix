@@ -41,6 +41,12 @@ test("worker refuses browser-driven requests and answers the player", async (t) 
   assert.equal(await req(port, { headers: { Host: "evil.example:80" } }), 403);
   assert.equal(await req(port, { method: "POST", p: "/resolve", headers: { "Content-Type": "text/plain" }, body: "{}" }), 403);
   assert.equal(await req(port, { method: "POST", p: "/resolve", headers: json, body: '{"items":[]}' }), 200);
+  assert.equal(await req(port, { p: '/browse/categories', headers: { Origin: 'http://evil.example' } }), 403);
+  assert.equal(await req(port, { method: 'POST', p: '/browse/list', headers: { 'Content-Type': 'text/plain' }, body: '{}' }), 403);
+  const refused = await fetch(`http://127.0.0.1:${port}/browse/list`, {
+    method: 'POST', headers: json, body: JSON.stringify({ url: 'http://example.invalid/folder/' }),
+  }).then(r => r.json());
+  assert.match(refused.error, /Invalid gateway folder/);
 });
 
 test("TMDB switch off sends no TMDB requests even with stored credentials", async (t) => {

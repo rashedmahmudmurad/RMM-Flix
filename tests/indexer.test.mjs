@@ -33,7 +33,20 @@ test("indexer builds the catalog from a portal address ending in /index.html", a
     if (body == null) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "content-type": "text/html" }); res.end(body);
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  // Windows can assign a fetch-blocked port (observed: 2049). Verify the
+  // fixture's transport before launching an indexer that intentionally catches fetch errors.
+  for (;;) {
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/`);
+      await response.body.cancel();
+      break;
+    } catch (error) {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+      if (error.cause?.message !== 'bad port') throw error;
+    }
+  }
   const port = server.address().port;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dfx-idx-"));
   fs.mkdirSync(path.join(tmp, "data")); fs.mkdirSync(path.join(tmp, "cache"));

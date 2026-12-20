@@ -7,10 +7,16 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { pickPoster } from "./poster_pick.mjs";
+import { GatewayBrowser } from "./browse.mjs";
 import { DATA_DIR, CACHE_DIR, PACKAGED, TEST_GUARD, PLAYBACK_STATE, CONFIG_PATH, loadConfig, indexPaths, safeDecode, decodeEntities } from "./dfx_paths.mjs";
 
 const execFileAsync = promisify(execFile);
 const CFG = loadConfig();
+const browseFixture = TEST_GUARD && /^http:\/\/127\.0\.0\.1:/.test(CFG.gatewayUrl);
+const gatewayBrowser = new GatewayBrowser(browseFixture
+  ? { portal: new URL('index.html', CFG.gatewayUrl).href, roots: [CFG.gatewayUrl], fixture: true } : {});
+// Warm discovery at startup, without delaying worker readiness or playback.
+gatewayBrowser.categories().catch(e => console.warn('browse discovery:', e.message));
 
 const PORT = Number(process.env.DFX_PORT) || 47821;
 const HOST = "127.0.0.1";
@@ -1594,6 +1600,20 @@ const server = http.createServer((req, res) => {
   req.on("data", (c) => { bodyBytes += c.length; if (bodyBytes > MAX_BODY) { res.writeHead(413); res.end(); req.destroy(); } });
   if (req.method === "GET" && req.url === "/health") {
     sendJson(res, { ok: true, cached: Object.keys(index.items).length, pending: fgJobs.size, titles: Object.keys(index.titles).length });
+    return;
+  }
+  if (req.method === "GET" && req.url === "/browse/categories") {
+    gatewayBrowser.categories().then(data => sendJson(res, data)).catch(e => sendJson(res, { error: e.message }));
+    return;
+  }
+  if (req.method === "POST" && req.url === "/browse/list") {
+    let body = '';
+    req.on('data', chunk => { if (bodyBytes <= MAX_BODY) body += chunk; });
+    req.on('end', async () => {
+      if (res.writableEnded) return;
+      try { sendJson(res, await gatewayBrowser.list(JSON.parse(body))); }
+      catch (e) { sendJson(res, { error: e.message }); }
+    });
     return;
   }
   if (req.method === "GET" && req.url === "/tmdb-stats") {

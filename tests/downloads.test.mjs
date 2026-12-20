@@ -31,6 +31,8 @@ test("long duplicate names still receive a unique suffix", () => {
     const name = "a".repeat(147) + ".mkv";
     const one = manager.enqueue({ url: "http://172.16.50.7/a.mkv", name, folder: dir });
     const two = manager.enqueue({ url: "http://172.16.50.7/a.mkv", name, folder: dir });
+    const installer = manager.enqueue({ url: 'http://172.16.50.14/Software/Setup.exe', name: 'Setup.exe', folder: dir });
+    assert.equal(installer.name, 'Setup.exe'); // saved as an inert download; never launched
     assert.notEqual(one.destination, two.destination);
     assert.match(two.name, / \(2\)\.mkv$/);
     assert.ok(two.name.length <= 150);

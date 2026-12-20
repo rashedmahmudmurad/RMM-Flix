@@ -12,7 +12,6 @@ export const COMMAND_DIR = path.join(DATA_DIR, "download-commands");
 export const STATE_FILE = path.join(DATA_DIR, "downloads.json");
 const HOST_RE = /^172\.16\.50\.(?:[1-9]|\d\d|1\d\d|2[0-4]\d|25[0-5])$/;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-const MEDIA_RE = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|wmv|mpg|mpeg|m2ts|3gp|flv|mp3|flac|m4a|aac|ogg|opus|wav|srt|ass|ssa|vtt|sub)$/i;
 
 export function allowedUrl(value, allowFixture = false) {
   try {
@@ -109,7 +108,7 @@ export class DownloadManager {
     if (!allowedUrl(command.url, this.fixture)) throw new Error("File URL is outside the allowed gateway hosts");
     const proposed = command.name || filenameFromUrl(command.url);
     const name = sanitizeFilename(proposed);
-    if (!MEDIA_RE.test(name)) throw new Error("Only video, audio, and subtitle files can be downloaded");
+    // Games/Software folder browsing also offers inert file downloads. Files are saved, never executed.
     const folder = path.resolve(String(command.folder || DEFAULT_DESTINATION));
     fs.mkdirSync(folder, { recursive: true });
     const destination = uniqueDestination(folder, name, this.jobs.filter((j) => !["cancelled", "failed"].includes(j.status)).map((j) => j.destination));
