@@ -193,7 +193,6 @@ local search_focused = true
 local caret_visible = true
 local searching = false
 local search_timer = nil
-local history = {}
 local status_msg = "Ready"
 local last_click_row = 0
 local last_click_time = 0
@@ -202,7 +201,6 @@ local last_mouse_y = -1
 local last_flash_time = 0
 local hovering_back_btn = false
 local view_mode = "browse"
-local saved_browse_state = nil
 local bookmarks = {}
 local bookmark_map = {}
 local confirm_clear_all = false
@@ -520,7 +518,7 @@ local function get_grid_layout(osd_w, osd_h)
         if g then return g end
     end
     local pad = 36
-    local start_y = 138
+    local start_y = 170
     local bottom_reserved = 88
     local avail_w = math.max(300, osd_w - pad * 2)
     local avail_h = math.max(200, osd_h - start_y - bottom_reserved)
@@ -872,11 +870,13 @@ render = function()
     local ui = string.format('%s|%s|%s', active and view_mode or 'player', search_focused and 'search' or '-', H.libmode and 'lib' or 'classic')
     if ui ~= H.ui_pub then H.ui_pub = ui pcall(mp.set_property, 'user-data/orbit/ui', ui) end
     if not active then
+        H.nav_ov:remove()
         clear_poster_overlays()
         overlay:remove()
         render_playback_bar()
         return
     end
+    if H.action then H.action_draw() else H.nav_draw() end
     playback_overlay:remove()
     if view_mode == "home" then H.render_home() return end
     if view_mode == "browse" then H.sync_view() end
@@ -886,21 +886,12 @@ render = function()
     local pad = 36
     local max_rows = get_max_rows(osd_h)
     local max_chars = math.max(32, math.floor((osd_w - pad * 2 - 250) / 10))
-    local idx_state = index_meta.status or (index_meta.complete and "Complete" or "Partial")
-    local idx_info = string.format(
-        "%d indexed (%s) | Dirs: %d | Refreshed: %s",
-        #raw_lines, idx_state, index_meta.dirsScanned or 0, index_meta.updatedText or "N/A"
-    )
-    local search_state_badge = (H.show_all and view_mode == "browse" and "{\\c&H44CCFF&}[ALL RELEASES]{\\c&HA0A0B4&} " or "")
-        .. (searching and "{\\c&H00D4FF&}Searching..." or ("{\\c&HA0A0B4&}" .. status_msg))
     local home_x1, home_x2 = osd_w - pad - 90, osd_w - pad
     local bms_x1, bms_x2 = home_x1 - 154, home_x1 - 8
     local bm_x1, bm_x2 = bms_x1 - 144, bms_x1 - 8
     local view_x1, view_x2 = bm_x1 - 92, bm_x1 - 8
     local ref_x1, ref_x2 = view_x1 - 98, view_x1 - 8
     local set_x1, set_x2 = ref_x1 - 52, ref_x1 - 8
-    local info_avail = set_x1 - (pad + 205) - 16
-    local info_max_chars = math.max(14, math.floor((set_x1 - (pad + 205) - 24 - #status_msg * 7) / 7))
     local sel_item = items[selected]
     local sel_bookmarked = is_bookmarked(sel_item)
     local bm_btn_bg = sel_bookmarked and "&H3E2F1A&" or "&H2A2028&"
@@ -909,52 +900,51 @@ render = function()
     local bms_btn_bg = (view_mode == "bookmarks") and "&H1414E5&" or "&H2A2028&"
     local view_btn_label = grid_mode and "☰ List" or "▦ Grid"
 
-    local lines = {
-        ass_rect(0, 0, osd_w, osd_h, "&H120D0D&", "&H08&"),
-        string.format("{\\an7\\pos(%d,18)\\fs26\\b1\\c&H1414E5&\\bord0}%s {\\c&HF5F0F0&}Player", pad, BRAND),
-        -- narrow windows: drop the status text rather than letting it run under the buttons
-        (info_avail >= 150) and string.format("{\\an7\\pos(%d,24)\\fs13\\b0\\clip(%d,0,%d,60)}%s  {\\c&HA0A0B4&}|  %s", pad + 205, pad + 205, set_x1 - 12,
-            search_state_badge, ass_escape(truncate(idx_info, info_max_chars))) or "",
-        ass_rect(set_x1, 14, set_x2, 46, "&H2A2028&", "&H00&"),
-        H.txt(set_x1 + 13, 19, 17, "&HFFFFFF&", "⚙", true),
-        ass_rect(ref_x1, 14, ref_x2, 46, "&H2A2028&", "&H00&"),
-        string.format("{\\an7\\pos(%d,21)\\fs14\\b1\\c&HFFFFFF&}↻ Refresh", ref_x1 + 12),
-        ass_rect(view_x1, 14, view_x2, 46, "&H2A2028&", "&H00&"),
-        string.format("{\\an7\\pos(%d,21)\\fs14\\b1\\c&HFFFFFF&}%s", view_x1 + 15, view_btn_label),
-        ass_rect(bm_x1, 14, bm_x2, 46, bm_btn_bg, "&H00&"),
-        string.format("{\\an7\\pos(%d,21)\\fs14\\b1\\c%s}%s", bm_x1 + 12, bm_btn_fg, bm_btn_label),
-        ass_rect(bms_x1, 14, bms_x2, 46, bms_btn_bg, "&H00&"),
-        string.format("{\\an7\\pos(%d,21)\\fs14\\b1\\c&HFFFFFF&}★ Bookmarks (%d)", bms_x1 + 12, #bookmarks),
-        ass_rect(home_x1, 14, home_x2, 46, "&H2A2028&", "&H00&"),
-        string.format("{\\an7\\pos(%d,21)\\fs14\\b1\\c&HFFFFFF&}⌂ Home", home_x1 + 16),
-    }
+    local lines = { ass_rect(0, 0, osd_w, osd_h, "&H120D0D&", "&H08&") }
+    if H.legacy_toolbar_visible(osd_w) then
+        local toolbar = {
+        ass_rect(set_x1, 51, set_x2, 81, "&H2A2028&", "&H00&"),
+        H.txt(set_x1 + 13, 57, 17, "&HFFFFFF&", "⚙", true),
+        ass_rect(ref_x1, 51, ref_x2, 81, "&H2A2028&", "&H00&"),
+        string.format("{\\an7\\pos(%d,57)\\fs14\\b1\\c&HFFFFFF&}↻ Refresh", ref_x1 + 12),
+        ass_rect(view_x1, 51, view_x2, 81, "&H2A2028&", "&H00&"),
+        string.format("{\\an7\\pos(%d,57)\\fs14\\b1\\c&HFFFFFF&}%s", view_x1 + 15, view_btn_label),
+        ass_rect(bm_x1, 51, bm_x2, 81, bm_btn_bg, "&H00&"),
+        string.format("{\\an7\\pos(%d,57)\\fs14\\b1\\c%s}%s", bm_x1 + 12, bm_btn_fg, bm_btn_label),
+        ass_rect(bms_x1, 51, bms_x2, 81, bms_btn_bg, "&H00&"),
+        string.format("{\\an7\\pos(%d,57)\\fs14\\b1\\c&HFFFFFF&}★ Bookmarks (%d)", bms_x1 + 12, #bookmarks),
+        ass_rect(home_x1, 51, home_x2, 81, "&H2A2028&", "&H00&"),
+        string.format("{\\an7\\pos(%d,57)\\fs14\\b1\\c&HFFFFFF&}⌂ Home", home_x1 + 16),
+        }
+        for _, line in ipairs(toolbar) do lines[#lines + 1] = line end
+    end
 
     if view_mode == "bookmarks" then
-        table.insert(lines, ass_rect(pad - 2, 56, osd_w - pad + 2, 104, "&H44CCFF&", "&H00&"))
-        table.insert(lines, ass_rect(pad, 58, osd_w - pad, 102, "&H221A1A&", "&H00&"))
+        table.insert(lines, ass_rect(pad - 2, 88, osd_w - pad + 2, 136, "&H44CCFF&", "&H00&"))
+        table.insert(lines, ass_rect(pad, 90, osd_w - pad, 134, "&H221A1A&", "&H00&"))
         if confirm_clear_all then
             table.insert(lines, string.format(
-                "{\\an7\\pos(%d,69)\\fs18\\b1\\c&H6677FF&}Clear all %d saved bookmarks? This cannot be undone.",
+                "{\\an7\\pos(%d,101)\\fs18\\b1\\c&H6677FF&}Clear all %d saved bookmarks? This cannot be undone.",
                 pad + 16, #bookmarks
             ))
-            table.insert(lines, ass_rect(osd_w - pad - 252, 64, osd_w - pad - 102, 96, "&H2A269E&", "&H00&"))
-            table.insert(lines, string.format("{\\an7\\pos(%d,71)\\fs14\\b1\\c&HFFFFFF&}Confirm Clear [Y]", osd_w - pad - 238))
-            table.insert(lines, ass_rect(osd_w - pad - 94, 64, osd_w - pad - 10, 96, "&H342C2C&", "&H00&"))
-            table.insert(lines, string.format("{\\an7\\pos(%d,71)\\fs14\\b1\\c&HFFFFFF&}Cancel [N]", osd_w - pad - 82))
+            table.insert(lines, ass_rect(osd_w - pad - 252, 96, osd_w - pad - 102, 128, "&H2A269E&", "&H00&"))
+            table.insert(lines, string.format("{\\an7\\pos(%d,103)\\fs14\\b1\\c&HFFFFFF&}Confirm Clear [Y]", osd_w - pad - 238))
+            table.insert(lines, ass_rect(osd_w - pad - 94, 96, osd_w - pad - 10, 128, "&H342C2C&", "&H00&"))
+            table.insert(lines, string.format("{\\an7\\pos(%d,103)\\fs14\\b1\\c&HFFFFFF&}Cancel [N]", osd_w - pad - 82))
         else
-            table.insert(lines, ass_rect(pad + 10, 64, pad + 104, 96, "&H34282E&", "&H00&"))
-            table.insert(lines, string.format("{\\an7\\pos(%d,71)\\fs14\\b1\\c&HFFFFFF&}← Back", pad + 22))
+            table.insert(lines, ass_rect(pad + 10, 96, pad + 104, 128, "&H34282E&", "&H00&"))
+            table.insert(lines, string.format("{\\an7\\pos(%d,103)\\fs14\\b1\\c&HFFFFFF&}← Back", pad + 22))
             table.insert(lines, string.format(
-                "{\\an7\\pos(%d,69)\\fs18\\b1\\c&H44CCFF&}★ Bookmarks {\\b0\\fs15\\c&HDCDCE6&}(%d saved locally — persists across restarts)",
+                "{\\an7\\pos(%d,101)\\fs18\\b1\\c&H44CCFF&}★ Bookmarks {\\b0\\fs15\\c&HDCDCE6&}(%d saved locally — persists across restarts)",
                 pad + 118, #bookmarks
             ))
-            table.insert(lines, ass_rect(osd_w - pad - 224, 64, osd_w - pad - 114, 96, "&H34282E&", "&H00&"))
-            table.insert(lines, string.format("{\\an7\\pos(%d,71)\\fs14\\b1\\c&HFFFFFF&}✕ Remove", osd_w - pad - 208))
-            table.insert(lines, ass_rect(osd_w - pad - 106, 64, osd_w - pad - 10, 96, "&H262044&", "&H00&"))
-            table.insert(lines, string.format("{\\an7\\pos(%d,71)\\fs14\\b1\\c&HFF99AA&}Clear All", osd_w - pad - 92))
+            table.insert(lines, ass_rect(osd_w - pad - 224, 96, osd_w - pad - 114, 128, "&H34282E&", "&H00&"))
+            table.insert(lines, string.format("{\\an7\\pos(%d,103)\\fs14\\b1\\c&HFFFFFF&}✕ Remove", osd_w - pad - 208))
+            table.insert(lines, ass_rect(osd_w - pad - 106, 96, osd_w - pad - 10, 128, "&H262044&", "&H00&"))
+            table.insert(lines, string.format("{\\an7\\pos(%d,103)\\fs14\\b1\\c&HFF99AA&}Clear All", osd_w - pad - 92))
         end
         table.insert(lines, string.format(
-            "{\\an7\\pos(%d,112)\\fs14\\c&H88CCFF&}[Enter/Double-Click] Play or Open   [B / Del] Remove Selected   [Backspace / Esc] Back to Browse",
+            "{\\an7\\pos(%d,146)\\fs14\\c&H88CCFF&}[Enter/Double-Click] Play or Open   [B / Del] Remove Selected   [Backspace / Esc] Back to Browse",
             pad
         ))
         if #items == 0 then
@@ -965,12 +955,7 @@ render = function()
         end
     else
         local search_border_color = search_focused and "&H1414E5&" or "&H342828&"
-        local back = H.search_back_rect()
-        local search_x = back and back[3] + 10 or pad
-        if back then
-            table.insert(lines, H.rrect(back[1], back[2], back[3], back[4], 7, "&H34282E&", "00"))
-            table.insert(lines, H.txt(back[1] + 12, 68, 16, "&HFFFFFF&", "< Back", true))
-        end
+        local search_x = pad
         local before_caret = search_query:sub(1, caret_pos)
         local after_caret = search_query:sub(caret_pos + 1)
         local caret_char = (search_focused and caret_visible) and "|" or " "
@@ -983,21 +968,19 @@ render = function()
             display_text = string.format("{\\c&HFFFFFF&}%s{\\c&H00D4FF&}%s{\\c&HFFFFFF&}%s", ass_escape(before_caret), caret_char, ass_escape(after_caret))
         end
 
-        table.insert(lines, ass_rect(search_x - 2, 56, osd_w - pad + 2, 104, search_border_color, "&H00&"))
-        table.insert(lines, ass_rect(search_x, 58, osd_w - pad, 102, "&H221A1A&", "&H00&"))
+        table.insert(lines, ass_rect(search_x - 2, 88, osd_w - pad + 2, 136, search_border_color, "&H00&"))
+        table.insert(lines, ass_rect(search_x, 90, osd_w - pad, 134, "&H221A1A&", "&H00&"))
 
         if select_all and #search_query > 0 then
             local sel_w = math.min(osd_w - pad - 20, search_x + 16 + #search_query * 11)
-            table.insert(lines, ass_rect(search_x + 14, 65, sel_w, 95, "&H7A3E2E&", "&H00&"))
+            table.insert(lines, ass_rect(search_x + 14, 97, sel_w, 127, "&H7A3E2E&", "&H00&"))
         end
 
-        table.insert(lines, string.format("{\\an7\\pos(%d,69)\\fs19\\b0}%s", search_x + 16, display_text))
-        local sub_hint = grid_mode
-            and "[Click Card] Play/Open  [Arrows/Tab] Navigate  [B] Bookmark  [Ctrl+R] Refresh  [Ctrl+G] List  [BS] Back"
-            or "[Type / Click Search] Filter  [Click/Tab] List  [B/Ctrl+B] Bookmark  [Ctrl+M] Bookmarks  [Enter/Dbl-Click] Play/Open  [BS] Back"
+        table.insert(lines, string.format("{\\an7\\pos(%d,101)\\fs19\\b0}%s", search_x + 16, display_text))
+        local browse_status = searching and 'Searching…' or status_msg
         table.insert(lines, string.format(
-            "{\\an7\\pos(%d,112)\\fs13\\c&H88CCFF&}%s",
-            pad, sub_hint
+            "{\\an7\\pos(%d,146)\\fs13\\c&H88CCFF&}%s",
+            pad, ass_escape(truncate(browse_status, max_chars))
         ))
     end
 
@@ -1012,8 +995,8 @@ render = function()
         H.phits, H.hits = {}, {}
         local pp = H.popup
         if pp and (view_mode ~= "browse" or not pp.bi or pp.bi ~= selected or not items[pp.bi] or pp.scroll ~= scroll_offset) then
-            if H.fade_timer then H.fade_timer:kill() H.fade_timer = nil end
-            H.popup = nil
+            H.kill_popup()
+            H.nav_draw()
         end
         local bpr = H.popup and H.popup_rect({ w = osd_w, h = osd_h, pad = pad, top = layout.start_y }) or nil
         H.prect = bpr
@@ -1136,7 +1119,7 @@ render = function()
         end
     else
         clear_poster_overlays()
-        local start_y = 144
+        local start_y = 176
         local row_h = 46
         local end_i = math.min(#items, scroll_offset + max_rows)
 
@@ -1227,19 +1210,11 @@ local function check_bookmarks_availability()
 end
 
 local function open_bookmarks()
-    if view_mode == "bookmarks" then return end
-    saved_browse_state = {
-        url = current_url,
-        items = items,
-        selected = selected,
-        scroll_offset = scroll_offset,
-        search_query = search_query,
-        caret_pos = caret_pos,
-        select_all = select_all,
-        status_msg = status_msg,
-        search_focused = search_focused,
-    }
+    if H.nav_page == 'bookmarks' then return end
+    H.nav_push('bookmarks')
+    H.nav_clear_layers()
     view_mode = "bookmarks"
+    search_focused, searching = false, false
     confirm_clear_all = false
     local bf = io.open(BOOKMARK_PATH, "r")
     if bf then
@@ -1251,6 +1226,7 @@ local function open_bookmarks()
     selected = #items > 0 and 1 or 0
     scroll_offset = 0
     status_msg = string.format("%d bookmarks", #items)
+    update_keybindings()
     render()
     check_bookmarks_availability()
 end
@@ -1258,22 +1234,7 @@ end
 local function close_bookmarks()
     if view_mode ~= "bookmarks" then return end
     avail_check_gen = avail_check_gen + 1
-    if saved_browse_state and saved_browse_state.home then H.go_home() return end
-    view_mode = "browse"
-    confirm_clear_all = false
-    if saved_browse_state then
-        current_url = saved_browse_state.url
-        items = saved_browse_state.items
-        selected = saved_browse_state.selected
-        scroll_offset = saved_browse_state.scroll_offset
-        search_query = saved_browse_state.search_query
-        caret_pos = saved_browse_state.caret_pos
-        select_all = saved_browse_state.select_all
-        status_msg = saved_browse_state.status_msg
-        search_focused = saved_browse_state.search_focused
-        saved_browse_state = nil
-    end
-    render()
+    H.nav_back()
 end
 
 local function toggle_bookmarks_view()
@@ -1332,19 +1293,17 @@ local function clear_all_bookmarks()
     render()
 end
 
-local function load_folder(url, push_history)
+local function load_folder(url)
     if not url or url == "" then
         -- no gateway: the homepage panel offers Settings
         H.net_err = ""
         H.go_home()
         return false
     end
-    status_msg = "Loading..."
-    render()
     local html = fetch_url(url)
     if not html then
         -- nothing to show (first folder from the homepage): the homepage panel offers Retry and Settings
-        if #items == 0 then
+        if H.nav_page == 'home' and #items == 0 then
             H.net_err = url
             H.go_home()
             return false
@@ -1354,11 +1313,12 @@ local function load_folder(url, push_history)
         return false
     end
     H.net_err, H.net_note = nil, nil
-    view_mode = "browse"
-    confirm_clear_all = false
-    if push_history and (current_url ~= url or search_query ~= "") then
-        table.insert(history, { url = current_url, items = items, selected = selected, scroll = scroll_offset, query = search_query, caret = caret_pos })
+    if H.nav_page ~= 'folder' or current_url ~= url then
+        H.nav_push('folder')
     end
+    H.nav_clear_layers()
+    view_mode = "browse"
+    confirm_clear_all, search_focused, searching = false, false, false
     current_url = url
     search_query = ""
     caret_pos = 0
@@ -1369,33 +1329,17 @@ local function load_folder(url, push_history)
     selected = 1
     scroll_offset = 0
     status_msg = string.format("%d items", #items) .. H.hid_note(items)
+    update_keybindings()
     render()
     return true
 end
 
-local function do_search(q, save_history)
-    if save_history and search_query == "" and #items > 0 then
-        table.insert(history, { url = current_url, items = items, selected = selected, scroll = scroll_offset, query = "" , caret = 0 })
-    end
+local function do_search(q)
     search_query = q
     if q == "" then
         searching = false
-        if #history > 0 then
-            local prev = table.remove(history)
-            current_url = prev.url
-            items = prev.items
-            selected = prev.selected
-            scroll_offset = prev.scroll
-            status_msg = string.format("%d items", #items)
-        else
-            if H.from_home then
-                search_query, caret_pos = "", 0
-                H.go_home()
-                return
-            end
-            load_folder(GATEWAY_URL, false)
-            return
-        end
+        items, selected, scroll_offset = {}, 1, 0
+        status_msg = 'Search the index'
         render()
         return
     end
@@ -1491,23 +1435,21 @@ local function do_search(q, save_history)
     end)
 end
 
-local function schedule_search(q, save_history)
-    if save_history and search_query == "" and #items > 0 then
-        table.insert(history, { url = current_url, items = items, selected = selected, scroll = scroll_offset, query = "", caret = 0 })
-    end
+local function schedule_search(q)
     search_query = q
     searching = true
     H.sq_t = nil
     render()
     if search_timer then search_timer:kill() end
     search_timer = mp.add_timeout(0.08, function()
-        do_search(q, false)
+        search_timer = nil
+        if H.nav_page == 'search' then do_search(q) end
     end)
 end
 
 -- the keys finished while a search was open: run it again over the whole index
 SK.on_ready = function()
-    if active and view_mode == "browse" and search_query ~= "" then schedule_search(search_query, false) end
+    if active and H.nav_page == 'search' and search_query ~= '' then schedule_search(search_query) end
 end
 
 local function sync_uosc()
@@ -1553,8 +1495,7 @@ local function activate_item(it, start, disp)
         render()
     elseif it.isDir then
         if view_mode == "bookmarks" then
-            local prev_saved = saved_browse_state
-            if not load_folder(it.url, false) then
+            if not load_folder(it.url) then
                 local bidx = bookmark_map[normalize_bookmark_key(it)]
                 if bidx and bookmarks[bidx] then
                     bookmarks[bidx].availability = "Unavailable"
@@ -1564,19 +1505,8 @@ local function activate_item(it, start, disp)
                 render()
                 return
             end
-            if prev_saved then
-                table.insert(history, {
-                    url = prev_saved.url,
-                    items = prev_saved.items,
-                    selected = prev_saved.selected,
-                    scroll = prev_saved.scroll_offset,
-                    query = prev_saved.search_query or "",
-                    caret = prev_saved.caret_pos or 0,
-                })
-                saved_browse_state = nil
-            end
         else
-            load_folder(it.url, true)
+            load_folder(it.url)
         end
     end
 end
@@ -1607,11 +1537,6 @@ H.THEME = { background = '&H141414&', panel = '&H1B1B1B&', red = '&H1414E5&', wh
 
 function H.f(fmt, ...) return string.format((fmt:gsub('#', '\\')), ...) end
 function H.in_rect(x, y, r) return r ~= nil and x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] end
-function H.search_back_rect()
-    if view_mode == 'browse' and H.from_home and (search_focused or search_query ~= '') then
-        return { 36, 58, 130, 102 }
-    end
-end
 function H.join(t)
     if type(t) == 'string' then return t ~= '' and t or nil end
     if type(t) ~= 'table' then return nil end
@@ -2468,7 +2393,7 @@ function H.card_meta(c, d)
 end
 function H.layout()
     local w, h = get_osd_size()
-    local L = { w = w, h = h, pad = 36, top = 70, gap = 18 }
+    local L = { w = w, h = h, pad = 36, top = 88, gap = 18 }
     L.ph = math.max(120, math.min(250, math.floor(h * 0.2)))
     L.pw = math.floor(L.ph * 2 / 3)
     L.band = 36 + L.ph + 98 -- reserve space for the hover actions before the next row
@@ -2752,29 +2677,10 @@ function H.render_home()
     local pr = H.popup_rect(L)
     H.prect = pr
     o[#o + 1] = ass_rect(0, 0, L.w, L.h, H.THEME.background, '&H00&')
-    o[#o + 1] = H.txt(L.pad, 15, 27, H.THEME.red, 'RMM Flix', true)
-    local nav = { { 'Home', 'home' }, { 'Movies', 'movies' }, { 'TV Series', 'tv' }, { 'My List', 'bookmarks' }, { 'Search', 'search' }, { 'Downloads', 'downloads' } }
-    local navx = L.w - L.pad
-    for ni = #nav, 1, -1 do
-        local entry = nav[ni]
-        local width = math.floor(#entry[1] * 9.5) + 20
-        navx = navx - width
-        o[#o + 1] = H.txt(navx + 8, 21, 14, '&HFFFFFF&', entry[1], true)
-        H.hits[#H.hits + 1] = { navx, 12, navx + width, 45, act = entry[2] }
-        navx = navx - 8
-    end
     if H.banner then
         o[#o + 1] = ass_rect(L.pad, 45, L.w - L.pad, 64, '&H120D0D&', '&H00&')
         o[#o + 1] = H.txt(L.pad, 47, 13, '&H44CCFF&', ass_escape(H.banner), true)
     end
-    -- The navigation above replaces the old gateway/settings/search button cluster.
-    local gx2 = L.w - L.pad
-    local gx1 = gx2 - 118
-    local cx2 = gx1 - 8
-    local cx1 = cx2 - 112
-    local bx2 = cx1 - 8
-    local bx1 = bx2 - 150
-    local sx1, sx2 = L.pad + 210, math.max(L.pad + 330, bx1 - 16)
     local y, ov = L.top, 0
     -- gateway or server unreachable (or none configured): Retry / Settings panel instead of the rows
     H.net_panel = (H.net_err ~= nil) or (not H.data and H.index_failed())
@@ -3086,6 +2992,7 @@ end
 function H.open_popup(h, pinned)
     local c = h and H.card_at(h.r, h.i)
     if not c then return end
+    if pinned and H.nav_page ~= 'detail' then H.nav_push('detail') end
     if H.close_timer then H.close_timer:kill() H.close_timer = nil end
     if h.r == -1 then
         selected = h.i
@@ -3110,6 +3017,7 @@ end
 function H.close_popup(now)
     if H.close_timer then H.close_timer:kill() H.close_timer = nil end
     if not H.popup then return end
+    if H.nav_page == 'detail' and H.nav_back() then return end
     H.clear_control_focus()
     if now then
         if H.fade_timer then H.fade_timer:kill() H.fade_timer = nil end
@@ -3126,11 +3034,15 @@ function H.cancel_hover()
     H.hover_key = nil
     if H.hover_timer then H.hover_timer:kill() H.hover_timer = nil end
 end
-function H.kill_popup()
+function H.kill_popup(preserve_navigation)
     H.cancel_hover()
     if H.close_timer then H.close_timer:kill() H.close_timer = nil end
     if H.fade_timer then H.fade_timer:kill() H.fade_timer = nil end
     H.popup, H.prect = nil, nil
+    if not preserve_navigation and H.nav_page == 'detail' then
+        local parent = table.remove(H.nav_stack)
+        H.nav_page = parent and parent.page or 'home'
+    end
 end
 function H.schedule_close(delay)
     if not H.popup or H.popup.pinned or H.close_timer then return end
@@ -3181,24 +3093,179 @@ function H.cur_card()
     if view_mode == 'home' and H.lib_active then return H.card_at(-2, H.lsel) end
     return H.card_at(H.row, H.row == 0 and H.feat_idx or (H.cols[H.row] or 1))
 end
-function H.leave()
-    H.kill_popup()
-    history = {}
-    items, selected, scroll_offset = {}, 1, 0
-    current_url, search_query, caret_pos, select_all = GATEWAY_URL, '', 0, false
-    view_mode = 'browse'
-    H.from_home = true
-    clear_poster_overlays()
-    update_keybindings()
+H.nav_stack, H.nav_page = {}, 'home'
+H.nav_names = { home = 'Home', movies = 'Movies', tv = 'TV Series', search = 'Search',
+    bookmarks = 'My List', downloads = 'Downloads', settings = 'Settings', download = 'Download',
+    copy = 'Copy link', detail = 'Details', folder = 'Browse', anime = 'Anime',
+    continue = 'Continue Watching', library = 'Library' }
+H.nav_ov = mp.create_osd_overlay('ass-events')
+H.nav_ov.z = 90
+H.nav_tabs = { 'home', 'movies', 'tv', 'folder', 'search', 'bookmarks', 'downloads', 'settings' }
+function H.legacy_toolbar_visible(w) return w >= 830 end
+
+function H.nav_label(page, url, popup)
+    if page == 'detail' and popup then return H.card_title(popup.card) or 'Details' end
+    if page == 'folder' and url and url ~= GATEWAY_URL then
+        local host, tail = url:match('^https?://([^/]+)/(.*)$')
+        local folder = tail and tail:match('([^/]+)/?$')
+        if folder then return H.udec(folder) end
+        if host then return 'Server ' .. short_server(host) end
+    end
+    return H.nav_names[page] or 'Home'
 end
+
+function H.nav_crumbs()
+    local labels = { 'Home' }
+    for _, frame in ipairs(H.nav_stack) do
+        if frame.page ~= 'home' then labels[#labels + 1] = H.nav_label(frame.page, frame.url, frame.popup) end
+    end
+    if H.nav_page ~= 'home' then labels[#labels + 1] = H.nav_label(H.nav_page, current_url, H.popup) end
+    return table.concat(labels, ' > ')
+end
+
+function H.nav_draw()
+    if not active then H.nav_ov:remove() return end
+    if H.debug_opts and H.debug_opts.debug then
+        local state = H.nav_page .. ':' .. #H.nav_stack
+        if state ~= H.nav_logged then
+            H.nav_logged = state
+            mp.msg.info(string.format('nav page=%s depth=%d selected=%d scroll=%d',
+                H.nav_page, #H.nav_stack, selected, scroll_offset))
+        end
+    end
+    local w, h = get_osd_size()
+    local o = { ass_rect(0, 0, w, 46, '&H19141A&') }
+    local compact = w < 830
+    H.nav_hits = { { 8, 3, compact and 57 or 134, 43, act = 'home' } }
+    o[#o + 1] = H.txt(14, 10, compact and 15 or 22, H.THEME.red, compact and 'RMM' or 'RMM Flix', true)
+    local x = compact and 62 or 142
+    local cw = compact and math.max(1, math.floor((w - x - 5) / #H.nav_tabs)) or nil
+    local short = { tv = 'TV', bookmarks = 'List', downloads = 'DL', settings = 'Set' }
+    local selected_page = H.nav_page
+    for _, page in ipairs(H.nav_tabs) do
+        local label = compact and (short[page] or H.nav_names[page]) or H.nav_names[page]
+        local width = cw or (#label * 8 + 24)
+        local current = page == selected_page or (page == 'downloads' and selected_page == 'download')
+        if current then
+            o[#o + 1] = H.rrect(x, 4, x + width, 42, 5, '&H30222D&', '00')
+            o[#o + 1] = ass_rect(x + 3, 42, x + width - 3, 45, H.THEME.red)
+        end
+        o[#o + 1] = H.txt(x + math.floor(width / 2), 14, compact and 11 or 15,
+            current and '&HFFFFFF&' or '&HD0C8CE&', label, current, nil, 8)
+        H.nav_hits[#H.nav_hits + 1] = { x, 4, x + width, 45, act = page == 'folder' and 'gateway' or page }
+        x = x + width
+    end
+    if selected_page ~= 'home' then
+        local back = { 16, 50, 100, 80, act = selected_page == 'search' and 'search-back' or 'nav-back' }
+        H.nav_hits[#H.nav_hits + 1] = back
+        o[#o + 1] = H.rrect(back[1], back[2], back[3], back[4], 6, '&H34282E&', '00')
+        o[#o + 1] = H.txt(28, 57, 15, '&HFFFFFF&', '< Back', true)
+        local classic = view_mode ~= 'home' and not H.gw_on() and H.legacy_toolbar_visible(w)
+        local max_chars = math.max(4, math.floor((w - (classic and 790 or 130)) / 8))
+        local current = H.nav_label(selected_page, current_url, H.popup)
+        local trail = H.nav_crumbs()
+        local prefix = trail:sub(1, #trail - #current)
+        if #trail > max_chars then
+            current = truncate(current, math.max(4, max_chars - 10))
+            prefix = 'Home > '
+        end
+        o[#o + 1] = H.txt(112, 57, 14, '&HE4DDE5&',
+            ass_escape(prefix) .. '{\\u1\\c&HFFFFFF&}' .. ass_escape(current), true)
+    end
+    H.nav_ov.res_x, H.nav_ov.res_y = w, h
+    H.nav_ov.data = table.concat(o, '\n')
+    H.nav_ov:update()
+end
+
+function H.nav_click(x, y)
+    for _, target in ipairs(H.nav_hits or {}) do
+        if H.in_rect(x, y, target) then H.act(target) return true end
+    end
+    return false
+end
+
+function H.nav_copy(source)
+    local copy = {}
+    for key, value in pairs(source or {}) do copy[key] = value end
+    return copy
+end
+
+function H.nav_snapshot()
+    return {
+        page = H.nav_page, mode = view_mode, url = current_url, items = items, selected = selected, scroll = scroll_offset,
+        query = search_query, caret = caret_pos, select_all = select_all, focused = search_focused, pending = search_timer ~= nil,
+        grid = grid_mode, status = status_msg, confirm = confirm_clear_all, popup = H.popup and H.popup.pinned and H.popup or nil,
+        action = H.action, row = H.row, vscroll = H.vscroll, featured = H.feat_idx, cols = H.nav_copy(H.cols),
+        hscroll = H.nav_copy(H.hscroll), lview = H.lview, lrow = H.lrow0, lsel = H.lsel, lfocus = H.lfocus,
+        lside = H.lside, lsoff = H.lsoff, lfly = H.lfly, lsort = H.lsort, lflt = H.nav_copy(H.lflt),
+    }
+end
+
+function H.nav_push(page)
+    H.nav_stack[#H.nav_stack + 1] = H.nav_snapshot()
+    H.nav_page = page
+end
+
+function H.nav_clear_layers()
+    if search_timer then search_timer:kill() search_timer = nil end
+    H.kill_popup(true)
+    H.action, H.action_hits = nil, {}
+    H.action_ov:remove()
+    H.clear_control_focus()
+    clear_poster_overlays()
+end
+
+function H.nav_back()
+    local prev = table.remove(H.nav_stack)
+    if not prev then return false end
+    avail_check_gen = avail_check_gen + 1
+    H.nav_clear_layers()
+    H.nav_page, view_mode, current_url, items = prev.page, prev.mode, prev.url, prev.items
+    if view_mode == 'bookmarks' then items = H.nav_copy(bookmarks) end
+    selected, scroll_offset, search_query, caret_pos = prev.selected, prev.scroll, prev.query, prev.caret
+    select_all, search_focused, grid_mode, status_msg = prev.select_all, prev.focused, prev.grid, prev.status
+    confirm_clear_all, searching = prev.confirm, false
+    H.popup, H.action = prev.popup, prev.action
+    if H.popup then H.popup.fade, H.popup.closing = 3, false end
+    H.row, H.vscroll, H.feat_idx, H.cols, H.hscroll = prev.row, prev.vscroll, prev.featured, prev.cols, prev.hscroll
+    H.lview, H.lrow0, H.lsel, H.lfocus = prev.lview, prev.lrow, prev.lsel, prev.lfocus
+    H.lside, H.lsoff, H.lfly, H.lsort, H.lflt = prev.lside, prev.lsoff, prev.lfly, prev.lsort, prev.lflt
+    update_keybindings()
+    if prev.pending and H.nav_page == 'search' then schedule_search(search_query)
+    else render() end
+    if view_mode == 'bookmarks' then check_bookmarks_availability() end
+    return true
+end
+
 function H.go_home()
     avail_check_gen = avail_check_gen + 1
-    saved_browse_state = nil
+    H.nav_clear_layers()
+    H.nav_stack, H.nav_page = {}, 'home'
     confirm_clear_all = false
     view_mode = 'home'
-    H.from_home = false
-    search_focused = false
-    clear_poster_overlays()
+    H.lview, H.lrow0, H.lsel = 'home', 0, 1
+    H.row, H.vscroll, H.cols, H.hscroll = 0, 0, {}, {}
+    search_focused, searching, search_query = false, false, ''
+    update_keybindings()
+    render()
+end
+
+function H.nav_section(page)
+    if H.nav_page == page then return end
+    H.nav_push(page)
+    H.nav_clear_layers()
+    view_mode, search_focused, searching = 'home', false, false
+    if H.libmode then
+        H.lview, H.lsel, H.lrow0 = page == 'library' and 'home' or page, 1, 0
+    else
+        H.build_rows()
+        for index, row in ipairs(H.rows) do
+            if row.id == (page == 'movies' and 'recent_movies' or 'tv') then
+                H.row, H.vscroll = index, index
+                break
+            end
+        end
+    end
     update_keybindings()
     render()
 end
@@ -3223,7 +3290,7 @@ function H.flash(msg, secs)
     end)
     if active then render() end
 end
-function H.open_settings()
+function H.launch_settings()
     local exe = env_dir('DFX_LAUNCHER')
     if not exe then
         H.flash('Settings: run the launcher with --setup (not available in this development run)', 6)
@@ -3234,6 +3301,12 @@ function H.open_settings()
     if dd then args[#args + 1] = '--data-dir=' .. dd end
     mp.command_native_async({ name = 'subprocess', playback_only = false, detach = true, args = args }, function() end)
     H.flash('Opening Settings…')
+end
+function H.open_settings()
+    if H.nav_page == 'settings' then return end
+    H.nav_push('settings')
+    H.action = { kind = 'settings' }
+    H.action_draw()
 end
 function H.check_config()
     if H.restarting then return end
@@ -3292,7 +3365,7 @@ function H.retry()
         if code and code >= 200 and code < 400 then
             H.net_err, H.net_note = nil, nil
             if H.index_failed() then H.start_indexer() end
-            if browse and active and view_mode == 'home' then H.leave() load_folder(url, false) return end
+            if browse and active and view_mode == 'home' then load_folder(url) return end
         else
             H.net_note = (code and code > 0) and string.format('The server answered HTTP %d.', code) or 'Still not reachable.'
         end
@@ -3313,11 +3386,11 @@ end
 
 function H.play(it, start, disp)
     if not it or not it.url then return end
-    H.kill_popup()
     if it.isDir then
-        if view_mode == 'browse' then load_folder(it.url, true) else H.leave() load_folder(it.url, false) end
+        load_folder(it.url)
         return
     end
+    H.kill_popup()
     local w = H.watch_map[it.url]
     if not start and w and tonumber(w.pos) then start = w.pos end
     activate_item(it, start, disp)
@@ -3362,10 +3435,12 @@ function H.send_download_command(command)
     return true
 end
 function H.action_close()
+    if H.action and H.nav_page == H.action.kind and H.nav_back() then return end
     H.clear_control_focus()
     H.action = nil
     H.action_hits = {}
     H.action_ov:remove()
+    H.nav_draw()
 end
 function H.action_button(o, x, y, w, label, command, color)
     o[#o + 1] = H.rrect(x, y, x + w, y + 34, 7, color or '&H383838&', '00')
@@ -3385,11 +3460,14 @@ function H.action_draw()
     local sw, sh = w, h
     local pw = math.min(680, sw - 40)
     local x, y = math.floor((sw - pw) / 2), math.floor((sh - 460) / 2)
-    local o = { ass_rect(0, 0, sw, sh, '&H000000&', '&H60&'), H.rrect(x, y, x + pw, y + 460, 14, '&H1B1B1B&', '00') }
+    local o = { ass_rect(0, 84, sw, sh, '&H000000&', '&H60&'), H.rrect(x, y, x + pw, y + 460, 14, '&H1B1B1B&', '00') }
     H.action_hits = {}
-    o[#o + 1] = H.txt(x + 24, y + 23, 24, '&HFFFFFF&', a.kind == 'downloads' and 'Downloads' or (a.kind == 'copy' and 'Copy link' or 'Download'), true)
+    o[#o + 1] = H.txt(x + 24, y + 23, 24, '&HFFFFFF&', H.nav_names[a.kind] or 'Download', true)
     H.action_button(o, x + pw - 62, y + 20, 38, 'X', 'close')
-    if a.kind == 'downloads' then
+    if a.kind == 'settings' then
+        o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HFFFFFF&', 'Manage playback and metadata preferences.', false)
+        H.action_button(o, x + 24, y + 126, 212, 'Open RMM Flix Settings', 'launch-settings')
+    elseif a.kind == 'downloads' then
         local state = H.read_json(H.DOWNLOAD_STATE) or {}
         local jobs = state.jobs or {}
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
@@ -3445,39 +3523,63 @@ function H.action_draw()
     H.action_ov.res_x, H.action_ov.res_y = sw, sh
     H.action_ov.data = table.concat(o, '\n')
     H.action_ov:update()
+    H.nav_draw()
 end
-function H.action_open(kind, card)
+function H.action_open(kind, card, replace)
     H.clear_control_focus()
-    if kind == 'downloads' then H.action = { kind = kind } H.action_draw() return end
+    if H.nav_page == kind then return end
+    if kind == 'downloads' then
+        if replace then H.nav_page = kind else H.nav_push(kind) end
+        H.action = { kind = kind }
+        H.action_draw()
+        return
+    end
     local target = H.video_target(card)
     local chosen = card and H.target(card)
     local folder = target and target.url:match('^(.*/)[^/]+$') or (chosen and chosen.isDir and chosen.url)
     if not folder then H.flash('No video folder is available') return end
+    H.nav_push(kind)
     H.action = { kind = kind, files = target and { target } or {}, selected = 1, loading = true, sizes = {} }
     local modal = H.action
+    local function retained()
+        if H.action == modal then return true end
+        for _, frame in ipairs(H.nav_stack) do
+            if frame.action == modal then return true end
+        end
+        return false
+    end
+    local function redraw()
+        if H.action == modal then H.action_draw() end
+    end
     H.action_draw()
     if target then H.action_probe(target) end
     H.fetch_async(folder, function(html)
-        if H.action ~= modal then return end
+        if not retained() then return end
         local list = html and parse_folder(folder, html) or {}
         local files = {}
         for _, item in ipairs(list) do if item.isMedia or item.isSub then files[#files + 1] = item end end
-        if #files > 0 then modal.files = files H.action_probe(files[1]) end
+        if #files > 0 then
+            modal.files = files
+            if H.action == modal then H.action_probe(files[1]) end
+        end
         local folders = {}
         if #files == 0 then for _, item in ipairs(list) do if item.isDir and #folders < 5 then folders[#folders + 1] = item end end end
         local pending = #folders
         for _, subfolder in ipairs(folders) do
             H.fetch_async(subfolder.url, function(subhtml)
-                if H.action ~= modal then return end
+                if not retained() then return end
                 local entries = subhtml and parse_folder(subfolder.url, subhtml) or {}
                 for _, entry in ipairs(entries) do if entry.isMedia or entry.isSub then modal.files[#modal.files + 1] = entry end end
                 pending = pending - 1
-                if pending == 0 then modal.loading = false if modal.files[1] then H.action_probe(modal.files[1]) end end
-                H.action_draw()
+                if pending == 0 then
+                    modal.loading = false
+                    if H.action == modal then H.action_probe(modal.files[1]) end
+                end
+                redraw()
             end)
         end
         if pending == 0 then modal.loading = false end
-        H.action_draw()
+        redraw()
     end)
 end
 function H.action_probe(item)
@@ -3506,6 +3608,7 @@ function H.action_command(command)
     local a = H.action
     if not a then return end
     if command == 'close' then H.action_close() return end
+    if command == 'launch-settings' then H.launch_settings() return end
     local index = command:match('^select:(%d+)$')
     if index then a.selected = tonumber(index) H.action_probe(a.files[a.selected]) H.action_draw() return end
     if command == 'prev' or command == 'next' then
@@ -3540,7 +3643,7 @@ function H.action_command(command)
     elseif command == 'confirm' and a.kind == 'copy' then H.copy_to_clipboard(H.direct_url(item.url))
     elseif command == 'confirm' and a.kind == 'download' then
         if H.send_download_command({ action = 'enqueue', url = item.url, name = item.title, folder = H.download_folder }) then
-            H.action_open('downloads')
+            H.action_open('downloads', nil, true)
             H.flash('Download queued: ' .. (item.title or 'video'))
         end
     end
@@ -3595,15 +3698,22 @@ function H.toggle_info()
     if s then H.open_popup(s, true) end
 end
 function H.start_search(ch)
-    H.leave()
+    if H.nav_page ~= 'search' then
+        H.nav_push('search')
+        H.nav_clear_layers()
+        view_mode = 'browse'
+        items, selected, scroll_offset = {}, 1, 0
+        search_query, caret_pos, select_all, searching = '', 0, false, false
+        update_keybindings()
+    end
     search_focused = true
+    select_all = false
     status_msg = 'Search the index'
-    if ch ~= '' then caret_pos = #ch schedule_search(ch, false) else render() end
+    if ch ~= '' then caret_pos = #ch schedule_search(ch)
+    else caret_pos = #search_query render() end
 end
 function H.open_bm()
-    H.leave()
     open_bookmarks()
-    if saved_browse_state then saved_browse_state.home = true end
 end
 function H.feat_step(d)
     local n = #H.featured
@@ -3703,28 +3813,24 @@ function H.act(h)
     elseif a == 'feat_prev' or a == 'feat_next' then H.feat_step(a == 'feat_next' and 1 or -1)
     elseif a == 'left' or a == 'right' then H.page(h.r, a == 'right' and 1 or -1)
     elseif a == 'search' then H.start_search('')
-    elseif a == 'home' or a == 'search-back' then H.go_home()
-    elseif a == 'movies' or a == 'tv' then
-        for ri, row in ipairs(H.rows or {}) do
-            if row.id == (a == 'movies' and 'recent_movies' or 'tv') then H.row, H.vscroll = ri, ri render() break end
-        end
+    elseif a == 'home' then H.go_home()
+    elseif a == 'nav-back' or a == 'search-back' then H.nav_back()
+    elseif a == 'movies' or a == 'tv' then H.nav_section(a)
     elseif a == 'downloads' then H.action_open('downloads')
     elseif a == 'download' then H.download(h.card)
     elseif a == 'copy' then H.copy_link(h.card)
     elseif a == 'bookmarks' then H.open_bm()
-    elseif a == 'gateway' then H.leave() load_folder(GATEWAY_URL, false)
+    elseif a == 'gateway' then load_folder(GATEWAY_URL)
     elseif a == 'settings' then H.open_settings()
     elseif a == 'retry' then H.retry()
     elseif a == 'lnav' then
-        if view_mode ~= 'home' then H.go_home() end -- from gateway browsing: back to the library first
         if h.si then H.lside = h.si end
         H.lset_view(h.v)
     elseif a == 'lflt' then
-        if view_mode ~= 'home' then H.go_home() H.lset_view('home') end
+        if view_mode ~= 'home' then H.nav_section('library') end
         if h.si then H.lside = h.si end
         H.ltoggle(h.f)
-    elseif a == 'gsearch' then search_focused, select_all, caret_pos = true, false, #search_query render()
-    elseif a == 'gback' then mp.commandv('keypress', 'BS')
+    elseif a == 'gsearch' then H.start_search('')
     elseif a == 'lsort' then H.lsort_cycle()
     elseif a == 'lfly' then H.lfly = not H.lfly if not H.lfly then H.lfocus = 'grid' end render()
     elseif a == 'pq' then
@@ -3744,6 +3850,7 @@ function H.click_card(h)
     if H.popup and H.popup.key == key then
         if H.popup.pinned then return H.activate(H.popup.card) end
         H.cancel_hover()
+        H.nav_push('detail')
         H.popup.pinned = true
         render()
         return
@@ -3753,6 +3860,7 @@ function H.click_card(h)
 end
 
 function H.click(x, y)
+    if H.nav_click(x, y) then return end
     if H.action then
         for k = #H.action_hits, 1, -1 do
             local b = H.action_hits[k]
@@ -3992,7 +4100,7 @@ end
 -- with the window height up to 240), as many columns as fit: two 184 x 276 posters at 614 px (x 229 and 419, y 94).
 function H.llayout()
     local w, h = get_osd_size()
-    local L = { w = w, h = h, hh = 38, gap = 6, rg = 6, cap = 0 }
+    local L = { w = w, h = h, hh = 84, gap = 6, rg = 6, cap = 0 }
     L.pad, L.top = 10, L.hh + 8 -- details popup placement
     L.collapsed = w < 560
     L.sw = L.collapsed and 52 or 220
@@ -4196,17 +4304,6 @@ function H.ldraw_rail(o, L)
     for _, v in ipairs(H.LLIB) do btn(v[1], v[3], v[1], cur == v[1]) end
 end
 -- slim header: logo, RMM FLIX, CINEMATIC LIBRARY (shared by the library and gateway browsing)
-function H.ldraw_head(o, L)
-    local C = H.LC
-    o[#o + 1] = ass_rect(0, 0, L.w, L.hh, C.head, '&H00&')
-    o[#o + 1] = H.rrect(9, 10, 25, 26, 8, C.logo, '00')
-    o[#o + 1] = H.rrect(11, 12, 23, 24, 6, C.head, '00')
-    o[#o + 1] = H.rrect(14, 15, 20, 21, 3, C.logo, '00')
-    o[#o + 1] = H.rrect(21, 8, 26, 13, 2, C.text, '00')
-    o[#o + 1] = H.lt(31, 18, 13, C.text, APP_NAME:upper(), true, 4)
-    if L.w >= 380 then o[#o + 1] = H.lt(L.w - 10, 18, 10, C.muted, 'CINEMATIC LIBRARY', false, 6) end
-    if H.banner and L.w >= 760 then o[#o + 1] = H.lt(math.floor(L.w / 2), 19, 12, '&H44CCFF&', ass_escape(H.banner), true, 5) end
-end
 function H.render_lib()
     H.lib_active, H.net_panel, H.side_cur = true, false, nil
     H.lib_load()
@@ -4280,7 +4377,6 @@ function H.render_lib()
     -- sidebar (or rail + flyout), then the header on top
     if L.collapsed then H.ldraw_rail(o, L) else H.ldraw_side(o, L, L.sw, false) end
     if fly then H.ldraw_side(o, L, 220, true) end
-    H.ldraw_head(o, L)
     if H.popup and pr then H.draw_popup(L, pr, o, used, want_d) end
     H.finish(o, used, want_d)
     -- state for the GUI tests (user-data/orbit/lib)
@@ -4300,9 +4396,9 @@ end
 
 -- ---- interaction ----
 function H.lset_view(v)
-    H.kill_popup()
-    if H.lview ~= v then H.lview, H.lsel, H.lrow0 = v, 1, 0 end
-    render()
+    if v == 'home' then return H.go_home() end
+    if v == 'bookmarks' then return H.open_bm() end
+    H.nav_section(v)
 end
 
 -- ===================== Gateway browsing in the library style =====================
@@ -4325,20 +4421,6 @@ GW.layout = function()
     local L = H.gwlayout()
     return { pad = L.pad, start_y = L.gy0, gap_x = L.gap, gap_y = L.rg, poster_w = L.pw, poster_h = L.ph, card_w = L.pw,
         card_h = L.ch, cols = L.cols, rows = L.frows, max_cards = math.min(39, L.cols * L.vrows), grid_x0 = L.gx0, lib = L }
-end
--- folder title and breadcrumb trail from the current URL
-function H.gw_crumbs(maxch)
-    local u = current_url or ''
-    if u == '' or u == GATEWAY_URL then return 'Gateway', 'All media servers' end
-    local host, p = u:match('^https?://([^/]+)(/.*)$')
-    if not host then return u, '' end
-    local segs = {}
-    for s in H.udec(p):gmatch('[^/]+') do segs[#segs + 1] = s end
-    local title = segs[#segs] or ('Server ' .. short_server(host))
-    local trail = { 'Server ' .. short_server(host) }
-    for k = 1, #segs - 1 do trail[#trail + 1] = segs[k] end
-    while #trail > 1 and #table.concat(trail, '  ›  ') > maxch do table.remove(trail, 2) trail[2] = trail[2] and ('…  ›  ' .. trail[2]) or nil end
-    return title, table.concat(trail, '  ›  ')
 end
 function H.gwcard(o, used, ov, it, i, x, y, L, pr)
     local C, w, h, R = H.LC, L.pw, L.ph, H.LRAD
@@ -4389,24 +4471,18 @@ function H.render_gw()
     -- hover/details popup of the selected card, as in the classic browse grid
     local pp = H.popup
     if pp and (not pp.bi or pp.bi ~= selected or not items[pp.bi] or pp.scroll ~= scroll_offset) then
-        if H.fade_timer then H.fade_timer:kill() H.fade_timer = nil end
-        H.popup = nil
+        H.kill_popup()
+        H.nav_draw()
     end
     local pr = H.popup and H.popup_rect(L) or nil
     H.prect = pr
     local fly = L.collapsed and H.lfly
     local fr = fly and { 0, L.hh, 220, L.h } or nil
     o[#o + 1] = ass_rect(0, 0, L.w, L.h, C.page, '&H00&')
-    -- heading: search field while searching, otherwise Back + folder title and breadcrumb
+    -- The shared top bar owns Back and the breadcrumb; this heading owns the search field or folder title.
     local right = searching and 'Searching…' or (status_msg or '')
     if search_focused or search_query ~= '' then
         local x1, x2, y1, y2 = L.gx0, L.gx1, L.hh + 7, L.hh + 33
-        if H.search_back_rect() then
-            o[#o + 1] = H.rrect(x1, y1, x1 + 74, y2, 7, C.side, '00')
-            o[#o + 1] = H.lt(x1 + 10, y1 + 13, 13, C.text, '< Back', true, 4)
-            H.hits[#H.hits + 1] = { x1, y1, x1 + 74, y2, act = 'search-back' }
-            x1 = x1 + 82
-        end
         o[#o + 1] = H.rrect(x1, y1, x2, y2, 8, search_focused and C.acc or C.line, '00')
         o[#o + 1] = H.rrect(x1 + 1, y1 + 1, x2 - 1, y2 - 1, 7, C.side, '00')
         H.licon(o, 'search', x1 + 10, y1 + 6, C.acc, C.side)
@@ -4418,13 +4494,9 @@ function H.render_gw()
         H.hits[#H.hits + 1] = { x1, y1, x2, y2, act = 'gsearch' }
         o[#o + 1] = H.lt(L.gx0 + 1, L.hh + 46, 10, C.muted, search_query ~= '' and 'Search results' or 'Type to search', false, 4)
     else
-        local maxch = math.max(10, math.floor((L.gx1 - L.gx0 - 110) / 5.4))
-        local title, trail = H.gw_crumbs(maxch)
-        o[#o + 1] = H.lt(L.gx0, L.hh + 18, 20, C.acc, '‹', true, 4)
-        H.hits[#H.hits + 1] = { L.gx0 - 4, L.hh + 4, L.gx0 + 14, L.hh + 32, act = 'gback' }
+        local title = H.nav_label('folder', current_url)
         local tch = math.max(6, math.floor((L.gx1 - L.gx0 - 130) / 7.6))
-        o[#o + 1] = H.lt(L.gx0 + 17, L.hh + 19, 14, C.text, ass_escape(truncate(title, tch)), true, 4)
-        o[#o + 1] = H.lt(L.gx0 + 1, L.hh + 43, 10, C.muted, ass_escape(trail), false, 4)
+        o[#o + 1] = H.lt(L.gx0 + 1, L.hh + 19, 14, C.text, ass_escape(truncate(title, tch)), true, 4)
     end
     o[#o + 1] = H.lt(L.gx1, (search_focused or search_query ~= '') and (L.hh + 46) or (L.hh + 19), 10, C.muted, ass_escape(right), false, 6)
     if #items == 0 then
@@ -4453,7 +4525,6 @@ function H.render_gw()
     if L.collapsed then H.ldraw_rail(o, L) else H.ldraw_side(o, L, L.sw, false) end
     if fly then H.ldraw_side(o, L, 220, true) end
     H.side_cur = nil
-    H.ldraw_head(o, L)
     if H.popup and pr then H.draw_popup(L, pr, o, used, want_d) end
     H.finish(o, used, want_d)
     pcall(mp.set_property_native, 'user-data/orbit/gw', { url = current_url, count = #items, sel = selected, scroll = scroll_offset,
@@ -4543,8 +4614,8 @@ function H.bind()
     B('DOWN', 'df-down', function() if not H.control_key('down') then H.move(1, 0) end end, true)
     B('LEFT', 'df-left', function() if not H.control_key('left') then H.move(0, -1) end end, true)
     B('RIGHT', 'df-right', function() if not H.control_key('right') then H.move(0, 1) end end, true)
-    B('WHEEL_UP', 'df-wheel-up', function() H.move(-1, 0) end)
-    B('WHEEL_DOWN', 'df-wheel-down', function() H.move(1, 0) end)
+    B('WHEEL_UP', 'df-wheel-up', function() if not H.action then H.move(-1, 0) end end)
+    B('WHEEL_DOWN', 'df-wheel-down', function() if not H.action then H.move(1, 0) end end)
     B('ENTER', 'df-enter', function()
         if H.control_key('enter') then return end
         if H.net_panel then return H.retry() end
@@ -4555,27 +4626,9 @@ function H.bind()
         end
         H.activate((H.popup and H.popup.card) or H.cur_card())
     end)
-    B('BS', 'df-back', function()
-        if H.net_panel and H.net_err then H.net_err, H.net_note = nil, nil render()
-        elseif H.popup then H.close_popup(true)
-        elseif H.lib_active then H.lback()
-        else H.row, H.vscroll = H.first_row(), 0 render() end
-    end)
-    B('ESC', 'df-esc', function()
-        H.clear_control_focus()
-        if H.action then H.action_close()
-        elseif mp.get_property_bool('fullscreen') then mp.set_property_bool('fullscreen', false)
-        elseif H.popup then H.close_popup(true)
-        elseif H.lib_active and (H.lfocus == 'side' or H.lfly) then H.lfocus, H.lfly = 'grid', false render()
-        elseif mp.get_property('path') then active = false sync_uosc() update_keybindings() render() end
-    end)
+    H.bind_back_keys()
     B('/', 'df-search', function() H.start_search('') end)
-    B('CTRL+h', 'df-home', function()
-        H.kill_popup()
-        if view_mode ~= 'home' then H.go_home() return end -- browse/search share this binding name
-        if H.lib_active then H.lfocus, H.lfly = 'grid', false H.lset_view('home') return end
-        H.row, H.vscroll = H.first_row(), 0 render()
-    end)
+    B('CTRL+h', 'df-home', H.go_home)
     -- library layout: Tab = sidebar <-> grid, Ctrl+S = sort, Ctrl+O = classic row homepage <-> library
     B('TAB', 'df-tab', function() H.control_key('tab') end)
     B('Shift+TAB', 'df-prev-tab', function() H.control_key('shift-tab') end)
@@ -4585,7 +4638,7 @@ function H.bind()
     B('CTRL+m', 'df-bookmarks-view', H.open_bm)
     B('CTRL+r', 'df-refresh-posters', function() request_visible_posters(true) end)
     -- Ctrl+G = open the gateway (the original server folders, library style); in browsing Ctrl+G switches grid/list
-    B('CTRL+g', 'df-grid-toggle', function() H.kill_popup() H.leave() load_folder(GATEWAY_URL, false) end)
+    B('CTRL+g', 'df-grid-toggle', function() load_folder(GATEWAY_URL) end)
     H.bind_ui(mp.add_forced_key_binding, 'ANY_UNICODE', 'df-type', function(t)
         if not t or (t.event ~= 'down' and t.event ~= 'repeat' and t.event ~= 'press') then return end
         local ch = t.key_text or ''
@@ -4628,6 +4681,7 @@ function H.control_regions()
             if not accept or accept(hit) then add(hit[1], hit[2], hit[3], hit[4]) end
         end
     end
+    add_hits(H.nav_hits)
     if H.action then add_hits(H.action_hits)
     elseif H.popup and H.popup.pinned then add_hits(H.hits, function(hit) return hit.pop end)
     elseif view_mode == 'home' or H.gw_on() then
@@ -4640,22 +4694,22 @@ function H.control_regions()
         end
     else
         local edge = w - 36
-        for _, span in ipairs({ {630,586}, {578,488}, {480,396}, {388,252}, {244,98}, {90,0} }) do
-            add(edge - span[1], 14, edge - span[2], 46)
+        if H.legacy_toolbar_visible(w) then
+            for _, span in ipairs({ {630,586}, {578,488}, {480,396}, {388,252}, {244,98}, {90,0} }) do
+                add(edge - span[1], 51, edge - span[2], 81)
+            end
         end
         if view_mode == 'bookmarks' then
             if confirm_clear_all then
-                add(edge - 252, 64, edge - 102, 96)
-                add(edge - 94, 64, edge - 10, 96)
+                add(edge - 252, 96, edge - 102, 128)
+                add(edge - 94, 96, edge - 10, 128)
             else
-                add(46, 64, 140, 96)
-                add(edge - 224, 64, edge - 114, 96)
-                add(edge - 106, 64, edge - 10, 96)
+                add(46, 96, 140, 128)
+                add(edge - 224, 96, edge - 114, 128)
+                add(edge - 106, 96, edge - 10, 128)
             end
         else
-            local back = H.search_back_rect()
-            if back then add(back[1], back[2], back[3], back[4]) end
-            add(back and back[3] + 10 or 36, 56, edge, 104)
+            add(36, 88, edge, 136)
         end
         if grid_mode then
             local layout = get_grid_layout(w, h)
@@ -4747,15 +4801,11 @@ function H.browse_control(name)
         grid_mode = not grid_mode
         if not grid_mode then clear_poster_overlays() end
         render()
-    elseif name == 'browse-home' or name == 'search-back' then H.go_home()
+    elseif name == 'browse-home' then H.go_home()
     elseif name == 'browse-my-list' then toggle_bookmarks_view()
     elseif name == 'browse-bookmark' then toggle_bookmark_selected()
     elseif name == 'my-list-back' then close_bookmarks()
-    elseif name == 'browse-search-field' then
-        search_focused = true
-        select_all = false
-        caret_pos = #search_query
-        render()
+    elseif name == 'browse-search-field' then H.start_search('')
     end
 end
 
@@ -4776,22 +4826,28 @@ function H.browse_grid_action(name, i)
     end
 end
 
-function H.back_from_browse()
-    if #history > 0 then
-        local prev = table.remove(history)
-        current_url, items, selected, scroll_offset = prev.url, prev.items, prev.selected, prev.scroll
-        search_query, caret_pos = prev.query or "", prev.caret or #(prev.query or "")
-        status_msg = string.format("%d items", #items)
-        render()
-        return true
+function H.back_input()
+    H.clear_control_focus()
+    if confirm_clear_all then confirm_clear_all = false render()
+    elseif H.nav_back() then return
+    elseif H.popup then H.close_popup(true)
+    elseif H.action then H.action_close()
+    elseif mp.get_property_bool('fullscreen') then mp.set_property_bool('fullscreen', false)
+    elseif H.lib_active and (H.lfocus == 'side' or H.lfly) then H.lfocus, H.lfly = 'grid', false render()
+    elseif mp.get_property('path') then active = false sync_uosc() update_keybindings() render() end
+end
+
+function H.bind_back_keys()
+    for _, binding in ipairs({ { 'BS', 'df-back' }, { 'ESC', 'df-esc' },
+        { 'Alt+LEFT', 'df-alt-back' }, { 'MBTN_BACK', 'df-mouse-back' } }) do
+        H.bind_ui(mp.add_forced_key_binding, binding[1], binding[2], H.back_input)
     end
-    if H.from_home then H.go_home() return true end
-    return false
 end
 
 local function handle_mouse_click(mx, my, keyboard)
     local osd_w, osd_h = get_osd_size()
     if not mx or not my then return end
+    if active and H.nav_click(mx, my) then return end
     if H.action then return H.click(mx, my) end
     if active and view_mode == "browse" and H.popup then
         if H.prect and H.in_rect(mx, my, H.prect) then
@@ -4821,45 +4877,35 @@ local function handle_mouse_click(mx, my, keyboard)
     local ref_x1, ref_x2 = view_x1 - 98, view_x1 - 8
     local set_x1, set_x2 = ref_x1 - 52, ref_x1 - 8
 
-    if mx >= set_x1 and mx <= set_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-settings')
-    end
-    if mx >= ref_x1 and mx <= ref_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-refresh')
-    end
-    if mx >= view_x1 and mx <= view_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-view')
-    end
-    if mx >= home_x1 and mx <= home_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-home')
-    end
-    if mx >= bms_x1 and mx <= bms_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-my-list')
-    end
-    if mx >= bm_x1 and mx <= bm_x2 and my >= 14 and my <= 46 then
-        return H.browse_control('browse-bookmark')
+    if H.legacy_toolbar_visible(osd_w) and my >= 51 and my <= 81 then
+        if mx >= set_x1 and mx <= set_x2 then return H.browse_control('browse-settings')
+        elseif mx >= ref_x1 and mx <= ref_x2 then return H.browse_control('browse-refresh')
+        elseif mx >= view_x1 and mx <= view_x2 then return H.browse_control('browse-view')
+        elseif mx >= home_x1 and mx <= home_x2 then return H.browse_control('browse-home')
+        elseif mx >= bms_x1 and mx <= bms_x2 then return H.browse_control('browse-my-list')
+        elseif mx >= bm_x1 and mx <= bm_x2 then return H.browse_control('browse-bookmark') end
     end
 
     if view_mode == "bookmarks" then
-        if my >= 56 and my <= 104 then
+        if my >= 88 and my <= 136 then
             if confirm_clear_all then
-                if mx >= osd_w - pad - 252 and mx <= osd_w - pad - 102 and my >= 64 and my <= 96 then
+                if mx >= osd_w - pad - 252 and mx <= osd_w - pad - 102 and my >= 96 and my <= 128 then
                     H.debug_hit('my-list-clear-confirm')
                     clear_all_bookmarks()
-                elseif mx >= osd_w - pad - 94 and mx <= osd_w - pad - 10 and my >= 64 and my <= 96 then
+                elseif mx >= osd_w - pad - 94 and mx <= osd_w - pad - 10 and my >= 96 and my <= 128 then
                     H.debug_hit('my-list-clear-cancel')
                     confirm_clear_all = false
                     render()
                 end
                 return
             end
-            if mx >= pad + 10 and mx <= pad + 104 and my >= 64 and my <= 96 then
+            if mx >= pad + 10 and mx <= pad + 104 and my >= 96 and my <= 128 then
                 return H.browse_control('my-list-back')
-            elseif mx >= osd_w - pad - 224 and mx <= osd_w - pad - 114 and my >= 64 and my <= 96 then
+            elseif mx >= osd_w - pad - 224 and mx <= osd_w - pad - 114 and my >= 96 and my <= 128 then
                 H.debug_hit('my-list-remove-selected')
                 if items[selected] then remove_bookmark_at(selected) end
                 return
-            elseif mx >= osd_w - pad - 106 and mx <= osd_w - pad - 10 and my >= 64 and my <= 96 then
+            elseif mx >= osd_w - pad - 106 and mx <= osd_w - pad - 10 and my >= 96 and my <= 128 then
                 H.debug_hit('my-list-clear')
                 if #bookmarks > 0 then
                     confirm_clear_all = true
@@ -4869,8 +4915,8 @@ local function handle_mouse_click(mx, my, keyboard)
             end
             return
         end
-    elseif mx >= pad and mx <= osd_w - pad and my >= 56 and my <= 104 then
-        return H.browse_control(H.in_rect(mx, my, H.search_back_rect()) and 'search-back' or 'browse-search-field')
+    elseif mx >= pad and mx <= osd_w - pad and my >= 88 and my <= 136 then
+        return H.browse_control('browse-search-field')
     end
 
     if grid_mode then
@@ -4899,7 +4945,7 @@ local function handle_mouse_click(mx, my, keyboard)
             end
         end
     else
-        local start_y = 144
+        local start_y = 176
         local row_h = 46
         if mx >= pad and mx <= osd_w - pad and my >= start_y then
             local vis_idx = math.floor((my - start_y) / row_h) + 1
@@ -4943,8 +4989,8 @@ H.browse_mouse = handle_mouse_click
 -- clipboard, writing user data, or contacting a gateway.
 function H.run_selftest(mode, width, height)
     if not H.debug_opts.debug then return mp.msg.warn('rmm-selftest requires rmm-debug=yes') end
-    if mode ~= 'handlers' and mode ~= 'clicks' and mode ~= 'keyboard' and mode ~= 'all' then
-        return mp.msg.error('Usage: rmm-selftest [handlers|clicks|keyboard|all] [width height]')
+    if mode ~= 'handlers' and mode ~= 'clicks' and mode ~= 'keyboard' and mode ~= 'navigation' and mode ~= 'all' then
+        return mp.msg.error('Usage: rmm-selftest [handlers|clicks|keyboard|navigation|all] [width height]')
     end
     local w, h = get_osd_size()
     w, h = tonumber(width) or w, tonumber(height) or h
@@ -4963,6 +5009,8 @@ function H.run_selftest(mode, width, height)
     local saved_toggle, saved_bookmark, saved_back = toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks
     local saved_activate, saved_playback_back, saved_input = activate_item, return_to_browse_from_playback, input.get
     local saved_command, saved_async = mp.commandv, mp.command_native_async
+    local saved_bindings, saved_url, saved_fetch = update_keybindings, current_url, fetch_url
+    local saved_timer, saved_searching, saved_generation = search_timer, searching, avail_check_gen
     local passed, failed = 0, 0
     local ok, err = pcall(function()
         local effect, dispatched, enqueued
@@ -4987,6 +5035,7 @@ function H.run_selftest(mode, width, height)
         end
         get_osd_size = function() return w, h end
         render, clear_poster_overlays = function() end, function() end
+        update_keybindings, search_timer = function() end, nil
         request_visible_posters = stub('refresh')
         bookmarks, bookmark_map = {}, {}
         toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks =
@@ -5001,8 +5050,9 @@ function H.run_selftest(mode, width, height)
         H.fade_to, H.finish, H.bd_request, H.action_probe, H.flash =
             function() end, function() end, function() end, function() end, function() end
         H.activate = function(card) record('play:' .. H.target(card).url) end
-        H.bookmark, H.start_search, H.go_home, H.open_bm, H.open_settings =
-            stub('my-list-toggle'), stub('search'), stub('home'), stub('my-list'), stub('settings')
+        H.bookmark, H.go_home, H.open_bm, H.open_settings =
+            stub('my-list-toggle'), stub('home'), stub('my-list'), stub('settings')
+        H.start_search = function() search_focused = true record('search') end
         H.action_open = function(kind) record('open:' .. kind) end
         H.copy_to_clipboard = function(value) record(value:find('\r\n', 1, true) and 'copy-all' or 'copy-one') end
         H.send_download_command = function(cmd)
@@ -5012,6 +5062,7 @@ function H.run_selftest(mode, width, height)
         H.read_json = function(path) if path == H.DOWNLOAD_STATE then return { jobs = jobs } end end
         H.action_ov = { update = function() end, remove = function() end }
         H.control_ov = { update = function() end, remove = function() end }
+        H.nav_ov = { update = function() end, remove = function() end }
         H.debug_opts = { debug = false }
         H.debug_hit = function(name) dispatched = name end
 
@@ -5019,7 +5070,7 @@ function H.run_selftest(mode, width, height)
             active, view_mode, grid_mode = true, 'home', true
             items, selected, scroll_offset = files, 1, 0
             search_focused, select_all, caret_pos, confirm_clear_all = false, false, 0, false
-            H.control_focus, H.from_home, search_query = nil, false, ''
+            H.control_focus, H.nav_stack, H.nav_page, search_query = nil, {}, 'home', ''
             H.libmode, H.net_err, H.popup, H.action, H.banner = false, nil, nil, nil, nil
             H.close_timer, H.fade_timer, H.hover_timer, H.hover_draw = nil, nil, nil, nil
             H.rows, H.featured, H.cols, H.hscroll, H.qpick, H.watch = {}, {}, {}, {}, {}, {}
@@ -5032,8 +5083,12 @@ function H.run_selftest(mode, width, height)
             } }
             if scene == 'search' or scene == 'my-list' or scene == 'playback' then
                 active = scene ~= 'playback'
+                if scene == 'search' then H.nav_push('search') end
+                if scene == 'my-list' then H.nav_push('bookmarks') end
                 view_mode = scene == 'search' and 'browse' or 'bookmarks'
-                if scene == 'search' then H.from_home, search_query = true, 'fixture' end
+                if scene == 'search' then search_query = 'fixture' end
+                H.nav_draw()
+                if not active then H.nav_hits = {} end
                 return
             end
             if scene == 'row' or scene == 'row-left' or scene == 'row-hover' then
@@ -5071,6 +5126,7 @@ function H.run_selftest(mode, width, height)
                 H.action = { kind = scene, files = files, sizes = {}, selected = 1, page = 0 }
                 H.action_draw()
             end
+            H.nav_draw()
         end
 
         -- Each case identifies a real generated region and an observable effect.
@@ -5114,7 +5170,7 @@ function H.run_selftest(mode, width, height)
 
         local edge = w - 36
         local function header(name, action, left, right, check)
-            add('search', 'search.' .. name, 'browse-' .. action, check, 'browse', { edge - left, 14, edge - right, 46 })
+            add('search', 'search.' .. name, 'browse-' .. action, check, 'browse', { edge - left, 51, edge - right, 81 })
         end
         header('home', 'home', 90, 0, 'home')
         header('my-list', 'my-list', 244, 98, 'my-list')
@@ -5123,8 +5179,8 @@ function H.run_selftest(mode, width, height)
         header('refresh', 'refresh', 578, 488, 'refresh')
         header('settings', 'settings', 630, 586, 'settings')
         add('search', 'search.field', 'browse-search-field', function() return equal(search_focused, true) end,
-            'browse', { 140, 56, edge, 104 })
-        add('search', 'search.back', 'search-back', 'home', 'browse')
+            'browse', { 36, 88, edge, 136 })
+        add('search', 'search.back', 'search-back', function() return equal(H.nav_page, 'home') end)
         local grid = get_grid_layout(w, h)
         local gx, gy = grid.grid_x0, grid.start_y
         local gx2, iy = gx + grid.card_w, gy + 43 + grid.poster_h
@@ -5136,7 +5192,7 @@ function H.run_selftest(mode, width, height)
             { gx2 - 50, iy, gx2 - 27, iy + 22 })
         add('search', 'search.result-copy', 'browse-card-copy', 'open:copy', 'result',
             { gx2 - 27, iy, gx2, iy + 22 })
-        add('my-list', 'my-list.back', 'my-list-back', 'back', 'browse', { 46, 64, 140, 96 })
+        add('my-list', 'my-list.back', 'my-list-back', 'back', 'browse', { 46, 96, 140, 128 })
         add('playback', 'playback.back', 'playback-back', 'playback-back', 'playback', TB_BACK)
 
         local function closed() return equal(H.action, nil) end
@@ -5167,9 +5223,12 @@ function H.run_selftest(mode, width, height)
         local function region_for(case)
             if case.region then return case.region end
             if case.kind == 'card' then return H.phits[1] end
-            if case.action == 'search-back' then return H.search_back_rect() end
             local count = 0
-            for _, hit in ipairs(case.kind == 'dialog' and H.action_hits or H.hits) do
+            local hits = case.kind == 'dialog' and H.action_hits or (case.name:match('^nav%.') and H.nav_hits or H.hits)
+            if case.action == 'search-back' then
+                for _, hit in ipairs(H.nav_hits) do if hit.act == 'search-back' then return hit end end
+            end
+            for _, hit in ipairs(hits) do
                 local matches = hit.command == case.action or (hit.act == case.action
                     and not not hit.icon == (case.kind == 'icon')
                     and (case.action ~= 'pq' or hit.q == '720p'))
@@ -5226,7 +5285,8 @@ function H.run_selftest(mode, width, height)
             return case.check()
         end
         mp.msg.info(string.format('rmm-selftest mode=%s viewport=%dx%d', mode, w, h))
-        for _, kind in ipairs(mode == 'all' and { 'handlers', 'clicks', 'keyboard' } or { mode }) do
+        local modes = mode == 'all' and { 'handlers', 'clicks', 'keyboard' } or (mode == 'navigation' and {} or { mode })
+        for _, kind in ipairs(modes) do
             for _, case in ipairs(cases) do
                 local ran, pass, reason = pcall(run, case, kind)
                 if ran and pass then
@@ -5237,6 +5297,64 @@ function H.run_selftest(mode, width, height)
                     mp.msg.info('FAIL ' .. case.name .. ' [' .. kind .. '] ' .. tostring(ran and reason or pass))
                 end
             end
+        end
+        if mode == 'navigation' or mode == 'all' then
+            H.start_search, H.go_home, H.action_open, H.open_settings =
+                saved.start_search, saved.go_home, saved.action_open, saved.open_settings
+            fetch_url = function() return '<a href="fixture.mp4">Fixture</a>' end
+            local function nav_test(name, test)
+                local ok_test, reason = pcall(test)
+                if ok_test then
+                    passed = passed + 1
+                    mp.msg.info('PASS ' .. name .. ' [navigation]')
+                else
+                    failed = failed + 1
+                    mp.msg.info('FAIL ' .. name .. ' [navigation] ' .. tostring(reason))
+                end
+            end
+            nav_test('navigation.search-restores-folder', function()
+                prepare('home')
+                H.nav_section('movies')
+                local english = 'http://172.16.50.7/English%20Movies/'
+                local year = english .. '(2026)/'
+                assert(load_folder(english) and load_folder(year))
+                items, selected, scroll_offset, grid_mode = files, 21, 15, false
+                assert(H.nav_crumbs() == 'Home > Movies > English Movies > (2026)', H.nav_crumbs())
+                H.start_search('')
+                assert(H.nav_crumbs() == 'Home > Movies > English Movies > (2026) > Search')
+                do_search('')
+                assert(H.nav_page == 'search', 'clearing Search popped a page')
+                H.back_input()
+                assert(H.nav_page == 'folder' and current_url == year and items == files)
+                assert(selected == 21 and scroll_offset == 15 and not grid_mode, 'folder position was lost')
+                assert(H.nav_back() and current_url == english)
+                assert(H.nav_back() and H.nav_page == 'movies')
+                assert(H.nav_back() and H.nav_page == 'home' and #H.nav_stack == 0)
+            end)
+            nav_test('navigation.search-restores-home-row', function()
+                prepare('row-left')
+                local row, vscroll, col, hscroll = H.row, H.vscroll, H.cols[1], H.hscroll[1]
+                H.start_search('')
+                H.cols[1], H.hscroll[1] = 1, 0
+                H.back_input()
+                assert(H.nav_page == 'home' and H.row == row and H.vscroll == vscroll)
+                assert(H.cols[1] == col and H.hscroll[1] == hscroll, 'row position was lost')
+            end)
+            nav_test('navigation.detail-downloads-settings', function()
+                prepare('detail')
+                local detail = H.popup
+                H.action_open('downloads')
+                local downloads = H.action
+                downloads.page = 2
+                H.open_settings()
+                assert(H.nav_page == 'settings' and H.nav_crumbs():find(' > Downloads > Settings', 1, true))
+                H.back_input()
+                assert(H.nav_page == 'downloads' and H.action == downloads and H.action.page == 2)
+                H.action_close()
+                assert(H.nav_page == 'detail' and H.popup == detail and H.action == nil)
+                H.close_popup(true)
+                assert(H.nav_page == 'home' and H.popup == nil and #H.nav_stack == 0)
+            end)
         end
     end)
     for k in pairs(H) do if saved[k] == nil then H[k] = nil end end
@@ -5252,6 +5370,8 @@ function H.run_selftest(mode, width, height)
     toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks = saved_toggle, saved_bookmark, saved_back
     activate_item, return_to_browse_from_playback, input.get = saved_activate, saved_playback_back, saved_input
     mp.commandv, mp.command_native_async = saved_command, saved_async
+    update_keybindings, current_url, fetch_url = saved_bindings, saved_url, saved_fetch
+    search_timer, searching, avail_check_gen = saved_timer, saved_searching, saved_generation
     if not ok then mp.msg.error('rmm-selftest aborted: ' .. tostring(err)) end
     mp.msg.info(string.format('rmm-selftest summary pass=%d fail=%d', passed, failed))
 end
@@ -5282,6 +5402,7 @@ function update_keybindings()
 
         H.bind_mouse(handle_mouse_click)
         H.bind_ui(mp.add_forced_key_binding, "WHEEL_UP", "df-wheel-up", function()
+            if H.action then return end
             if #items == 0 then return end
             if grid_mode then
                 local osd_w, osd_h = get_osd_size()
@@ -5293,6 +5414,7 @@ function update_keybindings()
             render()
         end)
         H.bind_ui(mp.add_forced_key_binding, "WHEEL_DOWN", "df-wheel-down", function()
+            if H.action then return end
             if #items == 0 then return end
             local osd_w, osd_h = get_osd_size()
             if grid_mode then
@@ -5404,14 +5526,14 @@ function update_keybindings()
             end
         end)
         H.bind_ui(mp.add_forced_key_binding, "CTRL+a", "df-ctrla", function()
-            if view_mode == "browse" and search_focused and #search_query > 0 then
+            if H.nav_page == 'search' and search_focused and #search_query > 0 then
                 select_all = true
                 caret_pos = #search_query
                 render()
             end
         end)
         H.bind_ui(mp.add_forced_key_binding, "CTRL+v", "df-ctrlv", function()
-            if view_mode == "browse" and search_focused then
+            if H.nav_page == 'search' and search_focused then
                 local clip = mp.get_property("clipboard/text") or ""
                 clip = clip:gsub("[\r\n]+", " ")
                 if clip ~= "" then
@@ -5422,7 +5544,7 @@ function update_keybindings()
                     end
                     local next_q = search_query:sub(1, caret_pos) .. clip .. search_query:sub(caret_pos + 1)
                     caret_pos = caret_pos + #clip
-                    do_search(next_q, true)
+                    do_search(next_q)
                 end
             end
         end)
@@ -5435,69 +5557,24 @@ function update_keybindings()
             end
             activate_item(items[selected])
         end)
-        H.bind_ui(mp.add_forced_key_binding, "BS", "df-back", function()
-            if view_mode == "bookmarks" then
-                if confirm_clear_all then
-                    confirm_clear_all = false
-                    render()
-                else
-                    close_bookmarks()
-                end
-                return
+        H.bind_back_keys()
+        H.bind_ui(mp.add_forced_key_binding, "Shift+BS", "df-search-delete", function()
+            if H.nav_page ~= 'search' or not search_focused or search_query == "" then return end
+            if select_all then
+                select_all, caret_pos = false, 0
+                schedule_search("")
+            elseif caret_pos > 0 then
+                local from = caret_pos
+                while from > 1 and search_query:byte(from) >= 128 and search_query:byte(from) <= 191 do from = from - 1 end
+                local next_q = search_query:sub(1, from - 1) .. search_query:sub(caret_pos + 1)
+                caret_pos = from - 1
+                schedule_search(next_q)
             end
-            if search_focused and #search_query > 0 then
-                if select_all then
-                    select_all = false
-                    caret_pos = 0
-                    schedule_search("", false)
-                elseif caret_pos > 0 then
-                    local next_q = search_query:sub(1, caret_pos - 1) .. search_query:sub(caret_pos + 1)
-                    caret_pos = caret_pos - 1
-                    schedule_search(next_q, false)
-                end
-                return
-            end
-            H.back_from_browse()
         end, { repeatable = true })
-        H.bind_ui(mp.add_forced_key_binding, "ESC", "df-esc", function()
-            H.clear_control_focus()
-            if H.action then H.action_close() return end
-            if view_mode == "browse" and H.popup and H.popup.pinned then H.close_popup(true) return end
-            if H.search_back_rect() then H.browse_control('search-back') return end
-            -- fullscreen chosen during playback carries over to browsing; Esc leaves it first
-            if mp.get_property_bool("fullscreen") then mp.set_property_bool("fullscreen", false) return end
-            if view_mode == "browse" and H.popup then H.close_popup(true) return end
-            if view_mode == "bookmarks" then
-                if confirm_clear_all then
-                    confirm_clear_all = false
-                    render()
-                else
-                    close_bookmarks()
-                end
-                return
-            end
-            if search_query ~= "" then
-                select_all = false
-                caret_pos = 0
-                search_focused = true
-                do_search("", false)
-            elseif not H.back_from_browse() then
-                active = false
-                sync_uosc()
-                update_keybindings()
-                render()
-            end
-        end)
-        H.bind_ui(mp.add_forced_key_binding, "/", "df-search", function()
-            if view_mode == "bookmarks" then
-                close_bookmarks()
-            end
-            search_focused = true
-            caret_pos = #search_query
-            render()
-        end)
+        H.bind_ui(mp.add_forced_key_binding, "/", "df-search", function() H.start_search('') end)
         H.bind_ui(mp.add_forced_key_binding, "ANY_UNICODE", "df-type", function(table_arg)
         if not table_arg or (table_arg.event ~= "down" and table_arg.event ~= "repeat" and table_arg.event ~= "press") then return end
+            if H.action then return end
             local ch = table_arg and table_arg.key_text or ""
             if ch == "" or ch:byte(1) < 32 then return end
             if view_mode == "bookmarks" then
@@ -5510,11 +5587,8 @@ function update_keybindings()
                 return
             end
             if not search_focused then
-                if H.action then return end
                 if ch == "/" then
-                    search_focused = true
-                    caret_pos = #search_query
-                    render()
+                    H.start_search('')
                 elseif (ch == "i" or ch == "I") and view_mode == "browse" then
                     H.btoggle_info()
                 elseif (ch == "q" or ch == "Q") and view_mode == "browse" then
@@ -5549,7 +5623,7 @@ function update_keybindings()
             end
             local next_q = search_query:sub(1, caret_pos) .. ch .. search_query:sub(caret_pos + 1)
             caret_pos = caret_pos + #ch
-            schedule_search(next_q, true)
+            schedule_search(next_q)
         end, { repeatable = true, complex = true })
     else
         for _, name in ipairs({
@@ -5557,7 +5631,7 @@ function update_keybindings()
             "df-home", "df-enter", "df-back", "df-esc", "df-search", "df-type",
             "df-wheel-up", "df-wheel-down", "df-mouse-left",
             "df-bookmark-ctrl", "df-bookmarks-view", "df-grid-toggle", "df-refresh-posters",
-            "df-tab", "df-prev-tab", "df-del", "df-kp-del"
+            "df-tab", "df-prev-tab", "df-del", "df-kp-del", "df-alt-back", "df-mouse-back", "df-search-delete"
         }) do
             mp.remove_key_binding(name)
         end

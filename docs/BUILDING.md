@@ -48,10 +48,13 @@ scroll position, and the region that took the click. `ok` means the handler
 returned without a Lua exception, not that an asynchronous action succeeded.
 
 With debug enabled, run `script-message rmm-selftest all 2560 1440` in the
-mpv console for the UI fixture checks. Use `handlers`, `clicks`, or `keyboard`
-to run one pass, or omit the dimensions to use the current OSD size.
+mpv console for the UI fixture checks. Use `handlers`, `clicks`, `keyboard`,
+or `navigation` to run one pass, or omit the dimensions to use the current
+OSD size. The navigation pass exercises the real page stack with a fixture.
 `Tab` enters or cycles control focus; use the arrows to move and `Enter`
-to activate. `Shift+Tab` cycles backwards, and `Esc` closes or goes back.
+to activate. `Shift+Tab` cycles backwards. `Esc`, `Backspace`, `Alt+Left`,
+and mouse Back navigate to the previous page; use `Shift+Backspace` to delete
+search text or replace it with Ctrl+A.
 
 The log lists a `PASS` or `FAIL` per control and mode. Handler tests call the
 same dispatch functions as clicks, click tests send each region's center
