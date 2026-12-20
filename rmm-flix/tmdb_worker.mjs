@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { pickPoster } from "./poster_pick.mjs";
 import { GatewayBrowser } from "./browse.mjs";
+import { DownloadManager, probeUrl, pickDownloadFolder } from "./downloads.mjs";
 import { DATA_DIR, CACHE_DIR, PACKAGED, TEST_GUARD, PLAYBACK_STATE, CONFIG_PATH, loadConfig, indexPaths, safeDecode, decodeEntities } from "./dfx_paths.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -15,6 +16,7 @@ const CFG = loadConfig();
 const browseFixture = TEST_GUARD && /^http:\/\/127\.0\.0\.1:/.test(CFG.gatewayUrl);
 const gatewayBrowser = new GatewayBrowser(browseFixture
   ? { portal: new URL('index.html', CFG.gatewayUrl).href, roots: [CFG.gatewayUrl], fixture: true } : {});
+let downloads;
 // Warm discovery at startup, without delaying worker readiness or playback.
 gatewayBrowser.categories().catch(e => console.warn('browse discovery:', e.message));
 
@@ -1602,6 +1604,30 @@ const server = http.createServer((req, res) => {
     sendJson(res, { ok: true, cached: Object.keys(index.items).length, pending: fgJobs.size, titles: Object.keys(index.titles).length });
     return;
   }
+  if (req.method === 'GET' && req.url === '/download/list') {
+    sendJson(res, downloads.list()); return;
+  }
+  if (req.method === 'POST' && /^\/download\/(start|pause|resume|cancel|open|probe|files|folder-picker)$/.test(req.url)) {
+    const action = req.url.slice('/download/'.length);
+    let body = '';
+    req.on('data', chunk => { if (bodyBytes <= MAX_BODY) body += chunk; });
+    req.on('end', async () => {
+      if (res.writableEnded) return;
+      try {
+        const payload = JSON.parse(body || '{}');
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Expected a JSON object');
+        if (action === 'start') { const job = downloads.enqueue(payload); downloads.tick(); sendJson(res, { ok: true, job }); }
+        else if (action === 'probe') sendJson(res, await probeUrl(payload.url, browseFixture));
+        else if (action === 'files') {
+          const entries = await gatewayBrowser.directory(payload.url);
+          sendJson(res, { files: entries.filter(entry => entry.isMedia || entry.isSub), folders: entries.filter(entry => entry.isDir).length });
+        }
+        else if (action === 'folder-picker') sendJson(res, await pickDownloadFolder(payload.dir));
+        else sendJson(res, { ok: true, job: await downloads.action({ action, id: payload.id }) });
+      } catch (e) { sendJson(res, { error: e.message }); }
+    });
+    return;
+  }
   if (req.method === "GET" && req.url === "/browse/categories") {
     gatewayBrowser.categories().then(data => sendJson(res, data)).catch(e => sendJson(res, { error: e.message }));
     return;
@@ -1727,6 +1753,9 @@ server.on("error", (err) => {
 });
 
 server.listen(PORT, HOST, () => {
+  // Only the successful port owner may load/write/start the persistent download queue.
+  downloads = new DownloadManager(DATA_DIR, { fixture: browseFixture });
+  setInterval(() => downloads.tick(), 100);
   // no TMDB request at start-up: genre names are fetched with the first title search
   setTimeout(() => { try { runCleanup(); } catch {} }, CLEANUP_DELAY);
   setInterval(() => { try { runCleanup(); } catch {} }, CLEANUP_INTERVAL);
@@ -1758,8 +1787,12 @@ function pidGone(pid) {
   if (!pid) return false;
   try { process.kill(pid, 0); return false; } catch (e) { return !!e && e.code === "ESRCH"; } // EPERM: exists
 }
-function endSession() {
+let endingSession = false;
+async function endSession() {
+  if (endingSession) return;
+  endingSession = true;
   try { saveIndexNow(); } catch {}
+  try { await downloads?.close(); } catch {}
   process.exit(0);
 }
 setInterval(() => {

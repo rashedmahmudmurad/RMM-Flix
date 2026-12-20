@@ -64,10 +64,21 @@ homepage and search fill in as it progresses.
 Open a video’s details panel by clicking its card or pressing `i`. For direct
 video files, the panel includes:
 
-- **Download** — downloads the file to your Windows `Downloads` folder.
+- **Download** — opens a file chooser with sizes, checkboxes for video/subtitle
+  files, and the destination. The default is `Downloads\RMM Flix`; **Change
+  folder** opens the Windows folder picker. Press **Download** to queue the
+  checked files.
 - **Copy link** — copies the direct media URL to the Windows clipboard.
 
-These actions are available for video files, not folders or series containers.
+Open a folder's Download action to choose its files. For a series, open the
+desired season first. Games and Software offer file download/copy actions
+without running their contents.
+
+Use the **Downloads** top-bar item or **J** to see progress, speed and ETA,
+pause/resume/cancel transfers, open a completed file's folder, or play completed
+media. Up to two files transfer at once. Downloads continue during playback;
+unfinished transfers are retained when you close/reopen RMM Flix. Servers that
+do not support resume restart the file safely instead of appending duplicates.
 
 ## Where your data is stored
 

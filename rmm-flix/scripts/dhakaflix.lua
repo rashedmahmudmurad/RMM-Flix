@@ -3427,20 +3427,49 @@ function H.video_target(c)
     return (t and (t.isMedia or t.isSub or t.isFile) and type(t.url) == 'string' and t.url ~= '') and t or nil
 end
 H.DOWNLOAD_STATE = BOOKMARK_DIR .. '/downloads.json'
-H.DOWNLOAD_COMMANDS = BOOKMARK_DIR .. '/download-commands'
 H.download_folder = (os.getenv('USERPROFILE') or BOOKMARK_DIR) .. '\\Downloads\\RMM Flix'
 H.action_ov = mp.create_osd_overlay('ass-events')
 H.toast_ov = mp.create_osd_overlay('ass-events')
 H.action = nil
 H.action_hits = {}
-H.command_seq = 0
-function H.send_download_command(command)
-    H.command_seq = H.command_seq + 1
-    local name = string.format('/cmd-%d-%d.json', os.time(), H.command_seq)
-    local temp, final = H.DOWNLOAD_COMMANDS .. name .. '.tmp', H.DOWNLOAD_COMMANDS .. name
-    if not H.write_json(temp, command) then H.flash('Download helper is not ready') return false end
-    if not os.rename(temp, final) then os.remove(temp) H.flash('Could not queue download') return false end
+function H.download_request(endpoint, payload, callback)
+    local args = { 'curl.exe', '-fsS', '--max-time', endpoint == 'folder-picker' and '310' or '20',
+        WORKER_URL:gsub('/resolve$', '') .. '/download/' .. endpoint }
+    if payload then
+        args[#args + 1] = '-H' args[#args + 1] = 'Content-Type: application/json'
+        args[#args + 1] = '--data-binary' args[#args + 1] = utils.format_json(payload)
+    end
+    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true, args = args }, function(ok, result)
+        local data = ok and result and result.status == 0 and utils.parse_json(result.stdout or '')
+        callback(type(data) == 'table' and data or { error = 'Download worker unavailable' })
+    end)
+end
+function H.download_jobs()
+    if H.browser_disabled then return (H.read_json(H.DOWNLOAD_STATE) or {}).jobs or {} end -- isolated UI self-test
+    return (H.download_state or {}).jobs or {}
+end
+function H.send_download_command(command, callback)
+    local endpoint = command.action == 'enqueue' and 'start' or command.action
+    H.download_request(endpoint, { url = command.url, name = command.name, dir = command.folder, id = command.id }, function(data)
+        if data.error then H.download_toast('Download failed: ' .. data.error)
+        elseif data.job and endpoint == 'start' then
+            H.download_seen = H.download_seen or {} H.download_seen[data.job.id] = 'queued'
+        end
+        H.poll_downloads()
+        if callback then callback(data) end
+    end)
     return true
+end
+function H.choose_download_folder()
+    local modal = H.action
+    if not modal or modal.picking then return end
+    modal.picking = true
+    H.download_request('folder-picker', { dir = H.download_folder }, function(data)
+        modal.picking = false
+        if data.dir then H.download_folder = data.dir end
+        if data.error then H.flash(data.error) end
+        if H.action == modal then H.action_draw() end
+    end)
 end
 function H.action_close()
     if H.action and H.nav_page == H.action.kind and H.nav_back() then return end
@@ -3476,8 +3505,7 @@ function H.action_draw()
         o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HFFFFFF&', 'Manage playback and metadata preferences.', false)
         H.action_button(o, x + 24, y + 126, 212, 'Open RMM Flix Settings', 'launch-settings')
     elseif a.kind == 'downloads' then
-        local state = H.read_json(H.DOWNLOAD_STATE) or {}
-        local jobs = state.jobs or {}
+        local jobs = H.download_jobs()
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
         for i = 1 + ((a.page or 0) * 5), math.min(#jobs, 5 + ((a.page or 0) * 5)) do
             local j, yy = jobs[i], y + 74 + ((i - 1) % 5) * 72
@@ -3486,8 +3514,9 @@ function H.action_draw()
             o[#o + 1] = H.txt(x + 24, yy + 23, 12, '&HAAAAAA&', ass_escape((j.status or 'queued') .. '  ' .. pct .. '%  ' .. math.floor((j.speed or 0) / 1024) .. ' KB/s' .. (j.eta and ('  ETA ' .. j.eta .. 's') or '')))
             o[#o + 1] = H.rrect(x + 24, yy + 43, x + pw - 175, yy + 48, 2, '&H555555&', '00')
             if pct > 0 then o[#o + 1] = H.rrect(x + 24, yy + 43, x + 24 + (pw - 199) * math.min(pct, 100) / 100, yy + 48, 2, '&H1414E5&', '00') end
+            if j.error and j.error ~= '' then o[#o + 1] = H.txt(x + 24, yy + 53, 10, '&H8888FF&', ass_escape(truncate(j.error, 65))) end
             local cmd = j.status == 'completed' and 'open:' .. j.id or (j.status == 'paused' or j.status == 'failed') and 'resume:' .. j.id or 'pause:' .. j.id
-            H.action_button(o, x + pw - 143, yy + 6, 116, j.status == 'completed' and 'Open folder' or (cmd:match('^resume') and 'Resume' or 'Pause'), cmd)
+            if j.status ~= 'cancelled' then H.action_button(o, x + pw - 143, yy + 6, 116, j.status == 'completed' and 'Open folder' or (cmd:match('^resume') and 'Resume' or 'Pause'), cmd) end
             if j.status == 'completed' and MEDIA_EXTS[get_ext(j.name or '')] then H.action_button(o, x + pw - 143, yy + 40, 116, 'Play', 'play:' .. j.id)
             elseif j.status ~= 'completed' and j.status ~= 'cancelled' then H.action_button(o, x + pw - 143, yy + 40, 116, 'Cancel', 'cancel:' .. j.id) end
         end
@@ -3502,9 +3531,11 @@ function H.action_draw()
         if not a.loading and #files == 0 then o[#o + 1] = H.txt(x + 24, y + 100, 15, '&HAAAAAA&', 'No video or subtitle files found in this folder') end
         for i = 1 + ((a.page or 0) * 5), math.min(#files, 5 + ((a.page or 0) * 5)) do
             local item, yy = files[i], y + 92 + ((i - 1) % 5) * 49
-            o[#o + 1] = H.txt(x + 30, yy, 14, '&HFFFFFF&', ass_escape(truncate(item.title or item.url, 61)))
+            local checked = a.kind == 'download' and ((a.checked and a.checked[item.url] == false) and '[ ] ' or '[x] ') or ''
+            o[#o + 1] = H.txt(x + 30, yy, 14, '&HFFFFFF&', checked .. ass_escape(truncate(item.title or item.url, 56)))
             local size = a.sizes and a.sizes[item.url]
-            if size then o[#o + 1] = H.txt(x + pw - 35, yy + 19, 11, '&HAAAAAA&', string.format('%.1f MB', size / 1048576), false, nil, 9) end
+            o[#o + 1] = H.txt(x + pw - 35, yy + 19, 11, '&HAAAAAA&',
+                size and size >= 0 and string.format('%.1f MB', size / 1048576) or 'Size: unknown', false, nil, 9)
             H.action_hits[#H.action_hits + 1] = { x + 20, yy - 4, x + pw - 20, yy + 32, command = 'select:' .. i }
             o[#o + 1] = H.rrect(x + 24, yy + 34, x + pw - 24, yy + 35, 1, '&H383838&', '00')
         end
@@ -3517,7 +3548,7 @@ function H.action_draw()
         if item then
             if a.kind == 'download' then
                 o[#o + 1] = H.txt(x + 24, y + 354, 13, '&HAAAAAA&', 'Destination: ' .. ass_escape(truncate(H.download_folder, 64)))
-                H.action_button(o, x + 24, y + 396, 140, 'Change folder', 'folder')
+                H.action_button(o, x + 24, y + 396, 140, a.picking and 'Choosing...' or 'Change folder', 'folder')
                 H.action_button(o, x + math.floor((pw - 110) / 2), y + 396, 110, 'Cancel', 'close')
                 H.action_button(o, x + pw - 164, y + 396, 140, 'Download', 'confirm', '&H1414E5&')
             else
@@ -3532,6 +3563,15 @@ function H.action_draw()
     H.action_ov.data = table.concat(o, '\n')
     H.action_ov:update()
     H.nav_draw()
+    if H.debug_opts and H.debug_opts.debug then
+        local checked = 0
+        for _, file in ipairs(a.files or {}) do if not a.checked or a.checked[file.url] ~= false then checked = checked + 1 end end
+        pcall(mp.set_property_native, 'user-data/rmm/downloads', { kind = a.kind, files = #(a.files or {}), checked = checked,
+            loading = a.loading == true, jobs = #H.download_jobs() })
+    end
+    if a.kind == 'download' then
+        for i = 1 + ((a.page or 0) * 5), math.min(#(a.files or {}), 5 + ((a.page or 0) * 5)) do H.action_probe(a.files[i]) end
+    end
 end
 function H.action_open(kind, card, replace)
     H.clear_control_focus()
@@ -3547,7 +3587,7 @@ function H.action_open(kind, card, replace)
     local folder = target and target.url:match('^(.*/)[^/]+$') or (chosen and chosen.isDir and chosen.url)
     if not folder then H.flash('No video folder is available') return end
     H.nav_push(kind)
-    H.action = { kind = kind, files = target and { target } or {}, selected = 1, loading = true, sizes = {} }
+    H.action = { kind = kind, files = target and { target } or {}, selected = 1, loading = true, sizes = {}, checked = {} }
     local modal = H.action
     local function retained()
         if H.action == modal then return true end
@@ -3562,45 +3602,32 @@ function H.action_open(kind, card, replace)
     H.action_draw()
     if target then H.action_probe(target) end
     if target and target.isFile then modal.loading = false H.action_draw() return end
-    H.fetch_async(folder, function(html)
+    H.download_request('files', { url = folder }, function(data)
         if not retained() then return end
-        local list = html and parse_folder(folder, html) or {}
-        local files = {}
-        for _, item in ipairs(list) do if item.isMedia or item.isSub then files[#files + 1] = item end end
+        local files = data.files or {}
         if #files > 0 then
             modal.files = files
-            if H.action == modal then H.action_probe(files[1]) end
+            for i, item in ipairs(files) do
+                if target then modal.checked[item.url] = item.url == target.url end
+                if target and item.url == target.url then modal.selected = i end
+            end
+            modal.page = math.floor((modal.selected - 1) / 5)
+            if H.action == modal then H.action_probe(files[modal.selected]) end
         end
-        local folders = {}
-        if #files == 0 then for _, item in ipairs(list) do if item.isDir and #folders < 5 then folders[#folders + 1] = item end end end
-        local pending = #folders
-        for _, subfolder in ipairs(folders) do
-            H.fetch_async(subfolder.url, function(subhtml)
-                if not retained() then return end
-                local entries = subhtml and parse_folder(subfolder.url, subhtml) or {}
-                for _, entry in ipairs(entries) do if entry.isMedia or entry.isSub then modal.files[#modal.files + 1] = entry end end
-                pending = pending - 1
-                if pending == 0 then
-                    modal.loading = false
-                    if H.action == modal then H.action_probe(modal.files[1]) end
-                end
-                redraw()
-            end)
-        end
-        if pending == 0 then modal.loading = false end
+        modal.loading = false
+        if data.error then H.flash('Could not list files: ' .. data.error)
+        elseif #files == 0 and (data.folders or 0) > 0 then H.flash('Open a season or video folder to choose its files') end
         redraw()
     end)
 end
 function H.action_probe(item)
     local modal = H.action
-    if not modal or not item or not item.url or modal.sizes[item.url] then return end
-    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true,
-        args = { 'curl.exe', '-sI', '--max-time', '6', '--max-redirs', '0', '--proto', '=http,https', item.url } },
-        function(ok, result)
-            if H.action ~= modal or not ok or not result or result.status ~= 0 then return end
-            local value = tostring(result.stdout or ''):match('[Cc]ontent%-[Ll]ength:%s*(%d+)')
-            if value then modal.sizes[item.url] = tonumber(value) H.action_draw() end
-        end)
+    if not modal or not item or not item.url or modal.sizes[item.url] ~= nil then return end
+    modal.sizes[item.url] = -1
+    H.download_request('probe', { url = item.url }, function(data)
+        modal.sizes[item.url] = tonumber(data.length) or -1
+        if H.action == modal then H.action_draw() end
+    end)
 end
 function H.copy_to_clipboard(value)
     mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true,
@@ -3619,9 +3646,18 @@ function H.action_command(command)
     if command == 'close' then H.action_close() return end
     if command == 'launch-settings' then H.launch_settings() return end
     local index = command:match('^select:(%d+)$')
-    if index then a.selected = tonumber(index) H.action_probe(a.files[a.selected]) H.action_draw() return end
+    if index then
+        a.selected = tonumber(index)
+        local chosen = a.files[a.selected]
+        if not chosen then return end
+        if a.kind == 'download' then
+            a.checked = a.checked or {}
+            a.checked[chosen.url] = a.checked[chosen.url] == false
+        end
+        H.action_probe(chosen) H.action_draw() return
+    end
     if command == 'prev' or command == 'next' then
-        local total = a.kind == 'downloads' and #((H.read_json(H.DOWNLOAD_STATE) or {}).jobs or {}) or #(a.files or {})
+        local total = a.kind == 'downloads' and #H.download_jobs() or #(a.files or {})
         a.page = math.max(0, math.min(math.ceil(total / 5) - 1, (a.page or 0) + (command == 'next' and 1 or -1)))
         H.action_draw()
         return
@@ -3629,10 +3665,13 @@ function H.action_command(command)
     if a.kind == 'downloads' then
         local verb, id = command:match('^(%a+):(.+)$')
         if verb == 'open' or verb == 'play' then
-            local jobs = (H.read_json(H.DOWNLOAD_STATE) or {}).jobs or {}
+            local jobs = H.download_jobs()
             for _, j in ipairs(jobs) do if j.id == id then
-                if j.status == 'completed' and verb == 'play' and MEDIA_EXTS[get_ext(j.name or '')] then H.action_close() mp.commandv('loadfile', j.destination, 'replace')
-                elseif j.status == 'completed' then mp.command_native_async({ name = 'subprocess', playback_only = false, args = { 'explorer.exe', '/select,', j.destination } }, function() end) end
+                if j.status == 'completed' and verb == 'play' and MEDIA_EXTS[get_ext(j.name or '')] then
+                    H.action_close() active = false H.cur = nil
+                    sync_uosc() update_keybindings() render()
+                    mp.commandv('loadfile', j.destination, 'replace')
+                elseif j.status == 'completed' then H.send_download_command({ action = 'open', id = id }) end
                 break
             end end
         elseif verb and id then H.send_download_command({ action = verb, id = id }) end
@@ -3642,24 +3681,38 @@ function H.action_command(command)
     local item = a.files[a.selected or 1]
     if not item then return end
     if command == 'folder' then
-        input.get({ prompt = 'Download folder', default_text = H.download_folder, submit = function(value)
-            if value and value ~= '' then H.download_folder = value H.action_draw() end
-        end })
+        H.choose_download_folder()
     elseif command == 'all' and a.kind == 'copy' then
         local urls = {}
         for _, f in ipairs(a.files) do urls[#urls + 1] = H.direct_url(f.url) end
         H.copy_to_clipboard(table.concat(urls, '\r\n'))
     elseif command == 'confirm' and a.kind == 'copy' then H.copy_to_clipboard(H.direct_url(item.url))
     elseif command == 'confirm' and a.kind == 'download' then
-        if H.send_download_command({ action = 'enqueue', url = item.url, name = item.title, folder = H.download_folder }) then
+        if a.loading then H.flash('Reading folder files; please wait') return end
+        if a.submitting then return end
+        local files = {}
+        for _, file in ipairs(a.files) do if not a.checked or a.checked[file.url] ~= false then files[#files + 1] = file end end
+        if #files == 0 then H.flash('Select at least one file') return end
+        a.submitting = true
+        local dir = H.download_folder
+        local function queue_next(index)
+            local file = files[index]
+            if not file then return end
+            H.send_download_command({ action = 'enqueue', url = file.url, name = file.title, folder = dir }, function(data)
+                if not data.error then queue_next(index + 1) end
+            end)
+        end
+        queue_next(1)
+        if #files > 0 then
             H.action_open('downloads', nil, true)
-            H.flash('Download queued: ' .. (item.title or 'video'))
+            H.flash(string.format('Queuing %d download(s)', #files))
         end
     end
 end
 function H.copy_link(c) H.action_open('copy', c) end
 function H.download(c) H.action_open('download', c) end
 function H.download_toast(message)
+    if H.debug_opts and H.debug_opts.debug then pcall(mp.set_property, 'user-data/rmm/download-toast', message) end
     local w, h = get_osd_size()
     local tw = math.min(440, w - 30)
     local x, y = w - tw - 20, h - 80
@@ -3672,9 +3725,13 @@ function H.download_toast(message)
     H.toast_timer = mp.add_timeout(6, function() H.toast_ov:remove() H.toast_timer = nil end)
 end
 H.download_seen = nil
-mp.add_periodic_timer(0.7, function()
-    local state = H.read_json(H.DOWNLOAD_STATE)
-    if not state or type(state.jobs) ~= 'table' then return end
+function H.poll_downloads()
+    if H.download_polling then return end
+    H.download_polling = true
+    H.download_request('list', nil, function(state)
+    H.download_polling = false
+    if type(state.jobs) ~= 'table' then return end
+    H.download_state = state
     if not H.download_seen then
         H.download_seen = {}
         for _, j in ipairs(state.jobs) do H.download_seen[j.id] = j.status end
@@ -3689,7 +3746,9 @@ mp.add_periodic_timer(0.7, function()
         end
     end
     if H.action and H.action.kind == 'downloads' then H.action_draw() end
-end)
+    end)
+end
+mp.add_periodic_timer(0.7, H.poll_downloads)
 function H.cycle_q()
     local c = (H.popup and H.popup.card) or H.cur_card()
     if not c or c.kind ~= 'movie' then return end
@@ -3823,7 +3882,9 @@ function H.act(h)
     elseif a == 'browse-filter' then H.browser.filtering = not H.browser.filtering H.clear_control_focus() render()
     elseif a == 'browse-filter-clear' then H.browser.filter = '' H.browser.page = 1 H.browser_fetch()
     elseif a == 'browse-play' then H.play(h.item)
-    elseif a == 'browse-info' then selected = h.index H.open_popup({ r = -1, i = h.index }, true) render()
+    elseif a == 'browse-info' then
+        selected = h.index
+        H.open_popup({ h[1], h[2], h[3], h[4], r = -1, i = h.index }, true) render()
     elseif a == 'play' then H.activate(h.card)
     elseif a == 'details' then H.row = 0 render() local s = H.sel_hit() if s then H.open_popup(s, true) end
     elseif a == 'bookmark' then H.bookmark(h.card)
@@ -4623,7 +4684,7 @@ end)
 
 function H.bind()
     for _, n in ipairs({ 'df-play-back', 'df-play-esc', 'df-play-enter', 'df-ctrla', 'df-ctrlv', 'df-grid-toggle', 'df-tab', 'df-del', 'df-kp-del',
-        'df-play-left', 'df-play-right', 'df-play-sleft', 'df-play-sright', 'df-play-up', 'df-play-down' }) do
+        'df-play-left', 'df-play-right', 'df-play-sleft', 'df-play-sright', 'df-play-up', 'df-play-down', 'df-play-downloads' }) do
         mp.remove_key_binding(n)
     end
     local function B(k, n, f, rep) H.bind_ui(mp.add_forced_key_binding, k, n, f, rep and { repeatable = true } or nil) end
@@ -5073,6 +5134,7 @@ function H.run_selftest(mode, width, height)
         activate_item = function(it) record('play:' .. it.url) end
         return_to_browse_from_playback = stub('playback-back')
         input.get = stub('folder-picker')
+        H.choose_download_folder = stub('folder-picker')
         mp.commandv = function(cmd) if cmd == 'loadfile' then record('play-local') end end
         mp.command_native_async = function(args)
             if args.args and args.args[1] == 'explorer.exe' then record('open-folder') end
@@ -5085,8 +5147,9 @@ function H.run_selftest(mode, width, height)
         H.start_search = function() search_focused = true record('search') end
         H.action_open = function(kind) record('open:' .. kind) end
         H.copy_to_clipboard = function(value) record(value:find('\r\n', 1, true) and 'copy-all' or 'copy-one') end
-        H.send_download_command = function(cmd)
-            if cmd.action == 'enqueue' then enqueued = cmd else record(cmd.action) end
+        H.send_download_command = function(cmd, callback)
+            if cmd.action == 'enqueue' then enqueued = cmd else record(cmd.action == 'open' and 'open-folder' or cmd.action) end
+            if callback then callback({ ok = true }) end
             return true
         end
         H.read_json = function(path) if path == H.DOWNLOAD_STATE then return { jobs = jobs } end end
@@ -5153,7 +5216,9 @@ function H.run_selftest(mode, width, height)
                     end
                 end
             elseif scene == 'download' or scene == 'copy' or scene == 'downloads' then
-                H.action = { kind = scene, files = files, sizes = {}, selected = 1, page = 0 }
+                local checked = {}
+                for i, file in ipairs(files) do checked[file.url] = i == 1 end
+                H.action = { kind = scene, files = files, sizes = {}, checked = checked, selected = 1, page = 0 }
                 H.action_draw()
             end
             H.nav_draw()
@@ -5430,6 +5495,7 @@ function H.run_selftest(mode, width, height)
                     dispatched = nil
                     handle_mouse_click((hit[1] + hit[3]) / 2, (hit[2] + hit[4]) / 2)
                     assert(dispatched == action, 'center hit ' .. tostring(dispatched) .. ' instead of ' .. action)
+                    if action == 'browse-info' then assert(H.popup_rect(H.layout()), 'details popup has no valid anchor') end
                 end
                 H.download, H.copy_link = download, copy
             end)
@@ -5454,6 +5520,28 @@ function H.run_selftest(mode, width, height)
                     if hit.act == 'copy' then copy = copy + 1 end
                 end
                 assert(download == #items and copy == #items)
+            end)
+            nav_test('download.checkbox-batch', function()
+                H.browser_disabled = true
+                local commands = {}
+                H.send_download_command = function(command, callback)
+                    commands[#commands + 1] = command
+                    if callback then callback({ ok = true }) end
+                    return true
+                end
+                H.action_open = stub('open:downloads')
+                H.action = { kind = 'download', files = { files[1], files[2], files[3] }, sizes = {}, checked = {}, selected = 1 }
+                H.action_command('select:2')
+                assert(H.action.checked[files[2].url] == false)
+                H.action_command('confirm')
+                assert(#commands == 2 and commands[1].url == files[1].url and commands[2].url == files[3].url)
+            end)
+            nav_test('download.empty-selection-does-not-start', function()
+                local count = 0
+                H.send_download_command = function() count = count + 1 end
+                H.action = { kind = 'download', files = { files[1] }, sizes = {}, checked = { [files[1].url] = false }, selected = 1 }
+                H.action_command('confirm')
+                assert(count == 0 and not H.action.submitting)
             end)
         end
     end)
@@ -5496,7 +5584,7 @@ function update_keybindings()
         mp.remove_key_binding("df-play-back")
         mp.remove_key_binding("df-play-esc")
         mp.remove_key_binding("df-play-enter")
-        for _, n in ipairs({ "df-play-left", "df-play-right", "df-play-sleft", "df-play-sright", "df-play-up", "df-play-down", "df-play-next", "df-play-prev", "df-play-home" }) do
+        for _, n in ipairs({ "df-play-left", "df-play-right", "df-play-sleft", "df-play-sright", "df-play-up", "df-play-down", "df-play-downloads", "df-play-next", "df-play-prev", "df-play-home" }) do
             mp.remove_key_binding(n)
         end
 
@@ -5678,7 +5766,8 @@ function update_keybindings()
             local ch = table_arg and table_arg.key_text or ""
             if ch == "" or ch:byte(1) < 32 then return end
             if H.browser_active() then
-                if H.browser.filtering then H.browser_type(ch) end
+                if H.browser.filtering then H.browser_type(ch)
+                elseif ch:lower() == 'j' then H.action_open('downloads') end
                 return
             end
             if view_mode == "bookmarks" then
@@ -5770,6 +5859,9 @@ function update_keybindings()
         PB("Shift+RIGHT", "df-play-sright", function() seek_by(30) end)
         PB("UP", "df-play-up", function() vol_by(5) end)
         PB("DOWN", "df-play-down", function() vol_by(-5) end)
+        PB('j', 'df-play-downloads', function()
+            active = true sync_uosc() update_keybindings() H.action_open('downloads') render()
+        end)
         -- series: next / previous queued episode of the same season; Home starts the video over
         H.bind_ui(mp.add_forced_key_binding, "N", "df-play-next", function() H.series_step(1) end)
         H.bind_ui(mp.add_forced_key_binding, "P", "df-play-prev", function() H.series_step(-1) end)

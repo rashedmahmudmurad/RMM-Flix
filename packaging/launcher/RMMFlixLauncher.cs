@@ -1310,7 +1310,9 @@ namespace RMMFlix
             string confDir = Path.Combine(Paths.App, "config");
             string[] required = {
                 nodeExe,
-                Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "scripts", "bridge.ps1"), Path.Combine(dfDir, "tmdb_worker.mjs"), Path.Combine(dfDir, "downloads.mjs"),
+                Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "scripts", "bridge.ps1"),
+                Path.Combine(dfDir, "scripts", "download-folder.ps1"), Path.Combine(dfDir, "browse.mjs"),
+                Path.Combine(dfDir, "tmdb_worker.mjs"), Path.Combine(dfDir, "downloads.mjs"),
                 Path.Combine(confDir, "mpv.conf"), Path.Combine(confDir, "scripts", "uosc", "main.lua")
             };
             foreach (string f in required)
@@ -1370,7 +1372,8 @@ namespace RMMFlix
             SetEnv("DFX_TMDB_API_KEY", tKey.Length > 0 ? tKey : null);
             Log.Write("launcher.log", "tmdb credentials: " + tSrc);
 
-            foreach (string js in new[] { "indexer_tsv.mjs", "tmdb_worker.mjs", "home_builder.mjs", "downloads.mjs" })
+            // The loopback worker owns downloads as well; never start a second queue writer.
+            foreach (string js in new[] { "indexer_tsv.mjs", "tmdb_worker.mjs", "home_builder.mjs" })
                 StartHelper(nodeExe, dfDir, js);
 
             StringBuilder args = new StringBuilder();
