@@ -1312,6 +1312,7 @@ namespace RMMFlix
                 nodeExe,
                 Path.Combine(dfDir, "scripts", "dhakaflix.lua"), Path.Combine(dfDir, "scripts", "bridge.ps1"),
                 Path.Combine(dfDir, "scripts", "download-folder.ps1"), Path.Combine(dfDir, "browse.mjs"),
+                Path.Combine(dfDir, "clipboard.mjs"),
                 Path.Combine(dfDir, "tmdb_worker.mjs"), Path.Combine(dfDir, "downloads.mjs"),
                 Path.Combine(confDir, "mpv.conf"), Path.Combine(confDir, "scripts", "uosc", "main.lua")
             };

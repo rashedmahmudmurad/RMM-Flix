@@ -47,6 +47,12 @@ test("worker refuses browser-driven requests and answers the player", async (t) 
     method: 'POST', headers: json, body: JSON.stringify({ url: 'http://example.invalid/folder/' }),
   }).then(r => r.json());
   assert.match(refused.error, /Invalid gateway folder/);
+  assert.equal(await req(port, { method: 'POST', p: '/clipboard', headers: { ...json, Origin: 'http://evil.example' }, body: '{}' }), 403);
+  assert.equal(await req(port, { method: 'POST', p: '/clipboard', headers: { 'Content-Type': 'text/plain' }, body: '{}' }), 403);
+  const badClipboard = await fetch(`http://127.0.0.1:${port}/clipboard`, {
+    method: 'POST', headers: json, body: JSON.stringify({ text: 'not a file URL' }),
+  }).then(r => r.json());
+  assert.match(badClipboard.error, /Invalid gateway file URL/);
 });
 
 test("TMDB switch off sends no TMDB requests even with stored credentials", async (t) => {

@@ -11,8 +11,24 @@ import assert from 'node:assert/strict';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = path.join(root, 'packaging/out/work/RMMFlix/app');
 const downloadSmoke = process.argv.includes('--downloads');
+const clipboardSmoke = process.argv.includes('--clipboard');
+if (downloadSmoke && clipboardSmoke) throw new Error('Run download and clipboard smoke checks separately');
 const mpv = process.argv.slice(2).find(arg => !arg.startsWith('--')) || path.join(root, 'packaging/out/bootstrap-check/mpv-20261210-afd386480c/mpv.com');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rmm-browse-player-'));
+async function listenFetchable(server) {
+  // Windows may allocate a port that fetch explicitly blocks (e.g. 2049/4045).
+  for (;;) {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/`, { method: 'HEAD', signal: AbortSignal.timeout(2000) });
+      await response.body?.cancel(); return;
+    } catch (error) {
+      server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+      if (error.cause?.message !== 'bad port') throw error;
+      console.log('Fixture skipped fetch-blocked port');
+    }
+  }
+}
 // A valid, silent eight-second WAV served under a video filename: tests actual local playback without codec downloads.
 const wave = Buffer.alloc(44 + 128000);
 wave.write('RIFF'); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8);
@@ -45,9 +61,9 @@ const gateway = http.createServer((req, res) => {
   };
   res.end(pages[req.url] || '');
 });
-await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve));
-const free = http.createServer();
-await new Promise(resolve => free.listen(0, '127.0.0.1', resolve));
+await listenFetchable(gateway);
+const free = http.createServer((_request, response) => response.end('port ready'));
+await listenFetchable(free);
 const port = free.address().port;
 await new Promise(resolve => free.close(resolve));
 const env = { ...process.env, DFX_TEST_GUARD: '1', DFX_DATA_DIR: path.join(temp, 'data'),
@@ -105,6 +121,23 @@ at(13.8, function() mp.commandv('keypress','j') end)
 at(14.3, function() dlcheck('downloads-J-during-playback', function(s) return s.kind == 'downloads' and mp.get_property_number('time-pos',0) > position end) end)
 at(16.9, function() dlcheck('playback-continued-with-download', function(s) return s.jobs == 3 and mp.get_property_number('time-pos',0) > 3 end) end)
 at(17.2, function() mp.commandv('quit') end)
+` : clipboardSmoke ? `
+local function cc(name, fn)
+  local s = mp.get_property_native('user-data/rmm/downloads') or {}
+  local ok, result = pcall(fn,s)
+  mp.msg.info((ok and result and 'PASS ' or 'FAIL ') .. name)
+end
+at(9.5, function() click(35,23) end)
+at(9.8, function() click(405,23) end)
+at(10.2, function() click(100,120) end)
+at(10.6, function() click(60,280) end)
+at(11.0, function() click(60,280) end)
+at(11.4, function() click(360,337) end)
+at(12.5, function() cc('copy-direct-file-succeeded', function(s) return s.kind == 'copy' and s.copied and not s.copying and s.files == 1 end) end)
+at(14.3, function() cc('copy-auto-closed', function(s) return s.kind == 'closed' end) click(360,337) end)
+at(15.4, function() cc('copy-reopened-and-copied', function(s) return s.kind == 'copy' and s.copied end) mp.commandv('keypress','ESC') end)
+at(15.8, function() cc('copy-Escape-closed', function(s) return s.kind == 'closed' end) end)
+at(16.0, function() mp.commandv('quit') end)
 ` : "at(10.0, function() mp.commandv('quit') end)"}
 local ready
 ready = mp.add_periodic_timer(0.05, function()
@@ -114,8 +147,10 @@ ready = mp.add_periodic_timer(0.05, function()
   for _, call in ipairs(pending) do mp.add_timeout(call[1],call[2]) end
 end)
 `);
-const log = path.join(root, downloadSmoke ? 'packaging/out/rmm-step5.log' : 'packaging/out/rmm-step4.log');
-const worker = spawn(process.execPath, [path.join(root, 'rmm-flix/tmdb_worker.mjs')], { env, stdio: 'ignore', windowsHide: true });
+const log = path.join(root, downloadSmoke ? 'packaging/out/rmm-step5.log' : clipboardSmoke ? 'packaging/out/rmm-step6.log' : 'packaging/out/rmm-step4.log');
+const worker = spawn(process.execPath, [path.join(root, 'rmm-flix/tmdb_worker.mjs')], { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+let workerErrors = '';
+worker.stderr.on('data', chunk => { workerErrors += chunk; });
 try {
   let ready = false;
   for (let n = 0; n < 50; n++) {
@@ -123,7 +158,7 @@ try {
     if (ready) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.ok(ready, 'worker did not become ready');
+  assert.ok(ready, `worker did not become ready on port ${port}; exit=${worker.exitCode}; ${workerErrors}`);
   await fetch(`http://127.0.0.1:${port}/browse/categories`);
   const args = [`--config-dir=${path.join(app, 'config')}`, `--watch-later-dir=${path.join(temp, 'watch_later')}`,
     `--demuxer-cache-dir=${path.join(temp, 'mpv_cache')}`, '--load-scripts=no',
@@ -154,8 +189,8 @@ try {
   console.log(text.split(/\r?\n/).filter(line => /\[probe\].*(?:PASS|FAIL)|summary|FAIL .*\[/.test(line)).join('\n'));
   const failures = text.split(/\r?\n/).filter(line => /FAIL |rmm-selftest aborted|Lua error|stack traceback|action=.* err:/.test(line));
   assert.deepEqual(failures, [], 'Player failures');
-  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 16 : 10);
-  assert.equal((text.match(/summary pass=199 fail=0/g) || []).length, 2);
+  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 16 : clipboardSmoke ? 14 : 10);
+  assert.equal((text.match(/summary pass=203 fail=0/g) || []).length, 2);
   if (downloadSmoke) {
     assert.ok((await slowStart).job, 'background download start');
     const state = await (await fetch(`http://127.0.0.1:${port}/download/list`)).json();

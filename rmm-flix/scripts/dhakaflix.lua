@@ -3211,6 +3211,9 @@ function H.nav_push(page)
 end
 
 function H.nav_clear_layers()
+    if H.action and H.debug_opts and H.debug_opts.debug then
+        pcall(mp.set_property_native, 'user-data/rmm/downloads', { kind = 'closed' })
+    end
     if search_timer then search_timer:kill() search_timer = nil end
     H.kill_popup(true)
     H.action, H.action_hits = nil, {}
@@ -3420,8 +3423,7 @@ function H.bookmark(c)
     save_bookmarks()
     render()
 end
--- Per-video actions use PowerShell with the media URL passed as a separate argument;
--- it is never interpolated into a shell command.
+-- Per-video operations go through the guarded worker; Lua retains only their UI state.
 function H.video_target(c)
     local t = c and H.target(c)
     return (t and (t.isMedia or t.isSub or t.isFile) and type(t.url) == 'string' and t.url ~= '') and t or nil
@@ -3472,6 +3474,7 @@ function H.choose_download_folder()
     end)
 end
 function H.action_close()
+    if H.action and H.action.copy_timer then H.action.copy_timer:kill() end
     if H.action and H.nav_page == H.action.kind and H.nav_back() then return end
     H.clear_control_focus()
     H.action = nil
@@ -3487,9 +3490,17 @@ end
 function H.direct_url(url)
     local origin, tail = tostring(url or ''):match('^(https?://[^/]+)(/.*)$')
     if not origin then return tostring(url or '') end
-    return origin .. (tail:gsub('([^A-Za-z0-9%-%._~/%(%)%%])', function(char)
+    return origin .. (tail:gsub('([^A-Za-z0-9%-%._~/%%])', function(char)
         return string.format('%%%02X', char:byte())
     end))
+end
+function H.link_lines(text, width)
+    local out = {}
+    for line in (text .. '\n'):gmatch('(.-)\n') do
+        line = line:gsub('\r$', '')
+        for offset = 1, math.max(1, #line), width do out[#out + 1] = line:sub(offset, offset + width - 1) end
+    end
+    return out
 end
 function H.action_draw()
     if not H.action then H.action_ov:remove() return end
@@ -3527,10 +3538,11 @@ function H.action_draw()
         end
     else
         local files = a.files or {}
+        local per_page = a.kind == 'copy' and 3 or 5
         o[#o + 1] = H.txt(x + 24, y + 65, 13, '&HAAAAAA&', a.loading and 'Reading folder files...' or 'Select a direct file link')
         if not a.loading and #files == 0 then o[#o + 1] = H.txt(x + 24, y + 100, 15, '&HAAAAAA&', 'No video or subtitle files found in this folder') end
-        for i = 1 + ((a.page or 0) * 5), math.min(#files, 5 + ((a.page or 0) * 5)) do
-            local item, yy = files[i], y + 92 + ((i - 1) % 5) * 49
+        for i = 1 + ((a.page or 0) * per_page), math.min(#files, per_page + ((a.page or 0) * per_page)) do
+            local item, yy = files[i], y + 92 + ((i - 1) % per_page) * 49
             local checked = a.kind == 'download' and ((a.checked and a.checked[item.url] == false) and '[ ] ' or '[x] ') or ''
             o[#o + 1] = H.txt(x + 30, yy, 14, '&HFFFFFF&', checked .. ass_escape(truncate(item.title or item.url, 56)))
             local size = a.sizes and a.sizes[item.url]
@@ -3539,10 +3551,11 @@ function H.action_draw()
             H.action_hits[#H.action_hits + 1] = { x + 20, yy - 4, x + pw - 20, yy + 32, command = 'select:' .. i }
             o[#o + 1] = H.rrect(x + 24, yy + 34, x + pw - 24, yy + 35, 1, '&H383838&', '00')
         end
-        if #files > 5 then
-            H.action_button(o, x + 24, y + 306, 64, '<', 'prev')
-            o[#o + 1] = H.txt(x + 100, y + 315, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#files / 5)))
-            H.action_button(o, x + 155, y + 306, 64, '>', 'next')
+        if #files > per_page then
+            local py = a.kind == 'copy' and 224 or 306
+            H.action_button(o, x + 24, y + py, 64, '<', 'prev')
+            o[#o + 1] = H.txt(x + 100, y + py + 9, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#files / per_page)))
+            H.action_button(o, x + 155, y + py, 64, '>', 'next')
         end
         local item = files[a.selected or 1]
         if item then
@@ -3552,10 +3565,22 @@ function H.action_draw()
                 H.action_button(o, x + math.floor((pw - 110) / 2), y + 396, 110, 'Cancel', 'close')
                 H.action_button(o, x + pw - 164, y + 396, 140, 'Download', 'confirm', '&H1414E5&')
             else
-                o[#o + 1] = H.rrect(x + 24, y + 340, x + pw - 24, y + 380, 5, '&H282828&', '00')
-                o[#o + 1] = H.txt(x + 32, y + 351, 12, '&HDDDDDD&', ass_escape(truncate(H.direct_url(item.url), 85)))
+                local lines = H.link_lines(a.copied_text or H.direct_url(item.url), math.max(12, math.floor((pw - 64) / 8)))
+                a.link_pages = math.max(1, math.ceil(#lines / 6))
+                a.link_page = math.min(a.link_page or 1, a.link_pages)
+                o[#o + 1] = H.rrect(x + 24, y + 274, x + pw - 24, y + 382, 5, '&H282828&', '00')
+                for i = (a.link_page - 1) * 6 + 1, math.min(#lines, a.link_page * 6) do
+                    o[#o + 1] = H.txt(x + 32, y + 282 + (i - (a.link_page - 1) * 6 - 1) * 16, 12, '&HFFFFFF&', '{\\fnConsolas}' .. ass_escape(lines[i]))
+                end
+                if a.link_pages > 1 then
+                    H.action_button(o, x + pw - 230, y + 231, 64, 'URL <', 'url-prev')
+                    H.action_button(o, x + pw - 94, y + 231, 64, 'URL >', 'url-next')
+                    o[#o + 1] = H.txt(x + pw - 159, y + 242, 11, '&HFFFFFF&', a.link_page .. '/' .. a.link_pages)
+                end
+                if a.copied then o[#o + 1] = H.txt(x + 245, y + 242, 17, '&H80DE4A&', '✓ Copied!', true) end
+                if a.copy_error then o[#o + 1] = H.txt(x + 24, y + 65, 12, '&H8888FF&', ass_escape(a.copy_error)) end
                 H.action_button(o, x + 24, y + 396, 140, 'Copy all links', 'all')
-                H.action_button(o, x + pw - 164, y + 396, 140, a.copied and 'Copied!' or 'Copy link', 'confirm', '&H1414E5&')
+                H.action_button(o, x + pw - 164, y + 396, 140, a.copying and 'Copying...' or (a.copied and 'Copied!' or 'Copy link'), 'confirm', '&H1414E5&')
             end
         end
     end
@@ -3567,7 +3592,8 @@ function H.action_draw()
         local checked = 0
         for _, file in ipairs(a.files or {}) do if not a.checked or a.checked[file.url] ~= false then checked = checked + 1 end end
         pcall(mp.set_property_native, 'user-data/rmm/downloads', { kind = a.kind, files = #(a.files or {}), checked = checked,
-            loading = a.loading == true, jobs = #H.download_jobs() })
+            loading = a.loading == true, jobs = #H.download_jobs(), copied = a.copied == true, copying = a.copying == true,
+            link_pages = a.link_pages or 0, link_page = a.link_page or 1 })
     end
     if a.kind == 'download' then
         for i = 1 + ((a.page or 0) * 5), math.min(#(a.files or {}), 5 + ((a.page or 0) * 5)) do H.action_probe(a.files[i]) end
@@ -3600,6 +3626,7 @@ function H.action_open(kind, card, replace)
         if H.action == modal then H.action_draw() end
     end
     H.action_draw()
+    if kind == 'copy' and target then modal.loading = false H.action_draw() return end
     if target then H.action_probe(target) end
     if target and target.isFile then modal.loading = false H.action_draw() return end
     H.download_request('files', { url = folder }, function(data)
@@ -3611,13 +3638,14 @@ function H.action_open(kind, card, replace)
                 if target then modal.checked[item.url] = item.url == target.url end
                 if target and item.url == target.url then modal.selected = i end
             end
-            modal.page = math.floor((modal.selected - 1) / 5)
+            modal.page = math.floor((modal.selected - 1) / (kind == 'copy' and 3 or 5))
             if H.action == modal then H.action_probe(files[modal.selected]) end
         end
         modal.loading = false
         if data.error then H.flash('Could not list files: ' .. data.error)
         elseif #files == 0 and (data.folders or 0) > 0 then H.flash('Open a season or video folder to choose its files') end
         redraw()
+        if kind == 'copy' and not target and #files == 1 and H.action == modal then H.copy_to_clipboard(H.direct_url(files[1].url)) end
     end)
 end
 function H.action_probe(item)
@@ -3630,15 +3658,22 @@ function H.action_probe(item)
     end)
 end
 function H.copy_to_clipboard(value)
-    mp.command_native_async({ name = 'subprocess', playback_only = false, capture_stdout = true,
-        args = { 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script_dir .. '\\bridge.ps1', 'clipboard', value } },
-        function(ok, res)
-            if ok and res and res.status == 0 then
-                if H.action then H.action.copied = true H.action_draw() end
-                H.flash('Copied!')
-                mp.add_timeout(2, function() if H.action and H.action.copied then H.action_close() end end)
-            else H.flash('Could not copy link') end
-        end)
+    local modal = H.action
+    if not modal or modal.kind ~= 'copy' or modal.copying then return end
+    if modal.copy_timer then modal.copy_timer:kill() end
+    modal.copying, modal.copy_error, modal.copied = true, nil, false
+    H.action_draw()
+    H.browse_request('/clipboard', { text = value }, function(data)
+        modal.copying = false
+        if data.ok ~= true then modal.copy_error = data.error or 'Clipboard worker did not confirm the copy'
+        else
+            modal.copied, modal.copied_text, modal.link_page = true, data.text or value, 1
+            modal.copy_timer = mp.add_timeout(2, function()
+                if H.action == modal and modal.copied then H.action_close() end
+            end)
+        end
+        if H.action == modal then H.action_draw() end
+    end)
 end
 function H.action_command(command)
     local a = H.action
@@ -3647,9 +3682,14 @@ function H.action_command(command)
     if command == 'launch-settings' then H.launch_settings() return end
     local index = command:match('^select:(%d+)$')
     if index then
+        if a.kind == 'copy' and a.copying then return end
         a.selected = tonumber(index)
         local chosen = a.files[a.selected]
         if not chosen then return end
+        if a.kind == 'copy' then
+            if a.copy_timer then a.copy_timer:kill() end
+            a.copied, a.copied_text, a.link_page = false, nil, 1
+        end
         if a.kind == 'download' then
             a.checked = a.checked or {}
             a.checked[chosen.url] = a.checked[chosen.url] == false
@@ -3658,9 +3698,14 @@ function H.action_command(command)
     end
     if command == 'prev' or command == 'next' then
         local total = a.kind == 'downloads' and #H.download_jobs() or #(a.files or {})
-        a.page = math.max(0, math.min(math.ceil(total / 5) - 1, (a.page or 0) + (command == 'next' and 1 or -1)))
+        local per_page = a.kind == 'copy' and 3 or 5
+        a.page = math.max(0, math.min(math.ceil(total / per_page) - 1, (a.page or 0) + (command == 'next' and 1 or -1)))
         H.action_draw()
         return
+    end
+    if command == 'url-prev' or command == 'url-next' then
+        a.link_page = math.max(1, math.min(a.link_pages or 1, (a.link_page or 1) + (command == 'url-next' and 1 or -1)))
+        H.action_draw() return
     end
     if a.kind == 'downloads' then
         local verb, id = command:match('^(%a+):(.+)$')
@@ -3709,7 +3754,12 @@ function H.action_command(command)
         end
     end
 end
-function H.copy_link(c) H.action_open('copy', c) end
+function H.copy_link(c)
+    local previous = H.action
+    H.action_open('copy', c)
+    local target = H.video_target(c)
+    if target and H.action and H.action ~= previous and H.action.kind == 'copy' then H.copy_to_clipboard(H.direct_url(target.url)) end
+end
 function H.download(c) H.action_open('download', c) end
 function H.download_toast(message)
     if H.debug_opts and H.debug_opts.debug then pcall(mp.set_property, 'user-data/rmm/download-toast', message) end
@@ -5099,7 +5149,7 @@ function H.run_selftest(mode, width, height)
     local saved_refresh, saved_clear_art = request_visible_posters, clear_poster_overlays
     local saved_toggle, saved_bookmark, saved_back = toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks
     local saved_activate, saved_playback_back, saved_input = activate_item, return_to_browse_from_playback, input.get
-    local saved_command, saved_async = mp.commandv, mp.command_native_async
+    local saved_command, saved_async, saved_timeout = mp.commandv, mp.command_native_async, mp.add_timeout
     local saved_bindings, saved_url, saved_fetch = update_keybindings, current_url, fetch_url
     local saved_timer, saved_searching, saved_generation = search_timer, searching, avail_check_gen
     local passed, failed = 0, 0
@@ -5543,6 +5593,58 @@ function H.run_selftest(mode, width, height)
                 H.action_command('confirm')
                 assert(count == 0 and not H.action.submitting)
             end)
+            nav_test('copy.long-preview-preserves-every-byte', function()
+                local url = 'http://172.16.50.7/' .. string.rep('A%20B%27', 200) .. '.mp4'
+                assert(table.concat(H.link_lines(url, 60)) == url)
+                H.action = { kind = 'copy', files = { { url = url, title = 'Long title.mp4' } }, selected = 1, sizes = {} }
+                H.action_draw()
+                assert(H.action.link_pages > 1)
+                H.action_command('url-next') assert(H.action.link_page == 2)
+                H.action_command('url-prev') assert(H.action.link_page == 1)
+            end)
+            nav_test('copy.success-failure-and-timer-identity', function()
+                local callback, timers = nil, {}
+                mp.add_timeout = function(delay, fn)
+                    assert(delay == 2)
+                    timers[#timers + 1] = fn
+                    return { kill = function() end }
+                end
+                H.copy_to_clipboard = saved.copy_to_clipboard
+                H.browse_request = function(endpoint, payload, cb) assert(endpoint == '/clipboard') callback = cb end
+                local modal = { kind = 'copy', files = { files[1] }, selected = 1, sizes = {} }
+                H.action = modal
+                H.copy_to_clipboard(files[1].url)
+                assert(modal.copying and not modal.copied)
+                callback({ ok = true, text = files[1].url })
+                assert(modal.copied and not modal.copying and #timers == 1)
+                local other = { kind = 'downloads' }
+                H.action = other timers[1]() assert(H.action == other, 'old timer closed a newer dialog')
+                local failed = { kind = 'copy', files = { files[1] }, selected = 1, sizes = {} }
+                H.action = failed H.copy_to_clipboard(files[1].url)
+                callback({ error = 'Clipboard unavailable' })
+                assert(failed.copy_error and not failed.copied and not failed.copying and #timers == 1)
+                mp.add_timeout = saved_timeout
+            end)
+            nav_test('copy.direct-file-copies-immediately', function()
+                local value
+                H.action_open, H.copy_link = saved.action_open, saved.copy_link
+                H.copy_to_clipboard = function(text) value = text end
+                H.action, H.nav_page, H.nav_stack = nil, 'home', {}
+                H.copy_link({ kind = 'file', item = files[1] })
+                assert(value == files[1].url and H.action.kind == 'copy' and not H.action.loading)
+            end)
+            nav_test('copy.folder-chooser-and-all-links', function()
+                local value
+                H.copy_to_clipboard = function(text) value = text end
+                H.download_request = function(endpoint, payload, callback)
+                    assert(endpoint == 'files') callback({ files = { files[1], files[2] } })
+                end
+                H.action, H.nav_page, H.nav_stack = nil, 'home', {}
+                H.copy_link({ kind = 'file', item = { isDir = true, url = 'http://172.16.50.7/selftest/' } })
+                assert(value == nil and #H.action.files == 2)
+                H.action_command('all')
+                assert(value == files[1].url .. '\r\n' .. files[2].url)
+            end)
         end
     end)
     for k in pairs(H) do if saved[k] == nil then H[k] = nil end end
@@ -5557,7 +5659,7 @@ function H.run_selftest(mode, width, height)
     request_visible_posters, clear_poster_overlays = saved_refresh, saved_clear_art
     toggle_bookmarks_view, toggle_bookmark_selected, close_bookmarks = saved_toggle, saved_bookmark, saved_back
     activate_item, return_to_browse_from_playback, input.get = saved_activate, saved_playback_back, saved_input
-    mp.commandv, mp.command_native_async = saved_command, saved_async
+    mp.commandv, mp.command_native_async, mp.add_timeout = saved_command, saved_async, saved_timeout
     update_keybindings, current_url, fetch_url = saved_bindings, saved_url, saved_fetch
     search_timer, searching, avail_check_gen = saved_timer, saved_searching, saved_generation
     if not ok then mp.msg.error('rmm-selftest aborted: ' .. tostring(err)) end

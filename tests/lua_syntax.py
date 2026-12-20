@@ -24,3 +24,4 @@ expected = "http://172.16.50.7/A%20%26%20B/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%
 if actual != expected:
     raise AssertionError(f"encoded direct URL mismatch: {actual!r}")
 print("LuaJIT direct URL encoding: pass")
+assert runtime.eval("H.direct_url")("http://172.16.50.7/A (2026)/clip%20one.mp4") == "http://172.16.50.7/A%20%282026%29/clip%20one.mp4"

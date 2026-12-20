@@ -68,7 +68,11 @@ video files, the panel includes:
   files, and the destination. The default is `Downloads\RMM Flix`; **Change
   folder** opens the Windows folder picker. Press **Download** to queue the
   checked files.
-- **Copy link** — copies the direct media URL to the Windows clipboard.
+- **Copy link** — immediately copies a direct file's percent-encoded URL and
+  shows **✓ Copied!** with the full URL. The popup closes after two seconds;
+  **Esc** closes it sooner. Long links have **URL < / URL >** preview pages.
+  For a folder with multiple files, choose a file or use **Copy all links**
+  (one URL per line).
 
 Open a folder's Download action to choose its files. For a series, open the
 desired season first. Games and Software offer file download/copy actions

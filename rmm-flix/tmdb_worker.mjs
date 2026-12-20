@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { pickPoster } from "./poster_pick.mjs";
 import { GatewayBrowser } from "./browse.mjs";
 import { DownloadManager, probeUrl, pickDownloadFolder } from "./downloads.mjs";
+import { writeClipboard } from "./clipboard.mjs";
 import { DATA_DIR, CACHE_DIR, PACKAGED, TEST_GUARD, PLAYBACK_STATE, CONFIG_PATH, loadConfig, indexPaths, safeDecode, decodeEntities } from "./dfx_paths.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -1606,6 +1607,18 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/download/list') {
     sendJson(res, downloads.list()); return;
+  }
+  if (req.method === 'POST' && req.url === '/clipboard') {
+    let body = '';
+    req.on('data', chunk => { if (bodyBytes <= MAX_BODY) body += chunk; });
+    req.on('end', async () => {
+      if (res.writableEnded) return;
+      try {
+        const payload = JSON.parse(body);
+        sendJson(res, await writeClipboard(payload?.text, { fixture: browseFixture }));
+      } catch (e) { sendJson(res, { error: e.message }); }
+    });
+    return;
   }
   if (req.method === 'POST' && /^\/download\/(start|pause|resume|cancel|open|probe|files|folder-picker)$/.test(req.url)) {
     const action = req.url.slice('/download/'.length);
