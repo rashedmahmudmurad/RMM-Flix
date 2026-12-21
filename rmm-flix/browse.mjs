@@ -164,7 +164,7 @@ export class GatewayBrowser {
     if (!items.length) result.items = this.roots.map(url => ({ title: `Server ${new URL(url).hostname}`, url, isDir: true, presentation: 'folder', group: 'Movies' }));
     return result;
   }
-  async list({ url, group, sort = 'newest', filter = '', page = 1, limit = 24, plain = false } = {}) {
+  async list({ url, group, sort = 'az', filter = '', page = 1, limit = 24, plain = false } = {}) {
     plain = plain === true || PLAIN.test(safeDecode(String(url)));
     const categories = url ? null : await this.categories();
     const raw = categories ? categories.items.filter(x => !group || x.group === group) : await this.directory(url);
@@ -172,8 +172,9 @@ export class GatewayBrowser {
     let all = raw.filter(x => visible(x, plain));
     const query = String(filter).toLocaleLowerCase().slice(0, 200);
     if (query) all = all.filter(x => x.title.toLocaleLowerCase().includes(query));
-    if (!(categories && sort === 'newest' && categories.source !== 'gateway')) all = [...all].sort((a, b) => (Number(b.isDir) - Number(a.isDir)) ||
-      (sort === 'year' ? b.year - a.year : sort === 'newest' ? b.modified - a.modified : 0) || a.title.localeCompare(b.title, undefined, { numeric: true }));
+    if (!(categories && sort === 'newest' && categories.source !== 'gateway')) all = [...all].sort((a, b) =>
+      (sort === 'year' ? (Number(b.isDir) - Number(a.isDir)) || b.year - a.year : sort === 'newest' ? (Number(b.isDir) - Number(a.isDir)) || b.modified - a.modified : 0) ||
+      a.title.localeCompare(b.title, undefined, { numeric: true }));
     limit = Math.max(1, Math.min(48, Math.floor(Number(limit)) || 24));
     const pages = Math.max(1, Math.ceil(all.length / limit)); page = Math.max(1, Math.min(pages, Math.floor(Number(page)) || 1));
     const entries = all.slice((page - 1) * limit, page * limit).map(x => ({ ...x, plain: plain || x.plain === true,

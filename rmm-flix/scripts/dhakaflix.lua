@@ -6670,7 +6670,7 @@ function H.browser_open(url, group, plain, saved)
     current_url, view_mode = url or GATEWAY_URL, 'browse'
     items, selected, scroll_offset = {}, 1, 0
     search_query, search_focused = '', false
-    H.browser = { url = url, group = group, plain = plain == true, sort = 'newest', filter = '', page = 1 }
+    H.browser = { url = url, group = group, plain = plain == true, sort = 'az', filter = '', page = 1 }
     if saved then
         H.browser.sort, H.browser.filter, H.browser.page = saved.sort or 'newest', saved.filter or '', saved.number or 1
         H.browser.restore = saved
