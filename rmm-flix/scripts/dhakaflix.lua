@@ -185,6 +185,8 @@ end
 local items = {}
 local selected = 1
 local scroll_offset = 0
+local scroll_target = 0
+local scroll_anim = nil
 local current_url = GATEWAY_URL
 local search_query = ""
 local caret_pos = 0
@@ -2936,19 +2938,24 @@ function H.draw_popup(L, pr, o, used, want_d)
     local tg = H.target(c)
     local bm = is_bookmarked(tg)
     local play_lbl = (c.kind == 'series' or (tg and tg.isDir)) and '▶  Open' or (c.kind == 'resume' and '▶  Resume' or '▶  Play')
-    local btns = { { 'pplay', play_lbl, 132, '&H1414E5&' }, { 'pbook', bm and '★  Bookmarked' or '☆  Bookmark', 150, LINE } }
+    -- Keep the primary media actions together and readable; My List moves to its own second row.
+    local btns = { { 'pplay', play_lbl, 132, '&H1414E5&' } }
     if H.video_target(c) or c.kind == 'series' or c.kind == 'movie' then
-        btns[#btns + 1] = { 'pdownload', 'Download', 112, LINE }
-        btns[#btns + 1] = { 'pcopy', 'Copy link', 112, LINE }
+        btns[#btns + 1] = { 'pdownload', 'Download', 128, LINE }
+        btns[#btns + 1] = { 'pcopy', 'Copy link', 128, LINE }
     end
-    local bx = cx1
-    local button_limit = math.max(1, math.floor((cx2 - cx1 - (#btns - 1) * 10) / #btns))
-    for _, b in ipairs(btns) do
-        b[3] = math.min(b[3], button_limit)
-        o[#o + 1] = rr(bx, by, bx + b[3], by + 32, 9, b[4], '00')
-        o[#o + 1] = tx_(bx + b[3] / 2, by + 16, 14, '&HFFFFFF&', b[2], true, 5)
-        H.hits[#H.hits + 1] = { bx, by, bx + b[3], by + 32, act = b[1], pop = true }
-        bx = bx + b[3] + 10
+    btns[#btns + 1] = { 'pbook', bm and '★  My List' or '☆  My List', 124, LINE }
+    local button_gap, button_height = 8, 34
+    local cell_width = math.floor((cx2 - cx1 - button_gap * 2) / 3)
+    for i, b in ipairs(btns) do
+        local row = math.floor((i - 1) / 3)
+        local col = (i - 1) % 3
+        local bx = cx1 + col * (cell_width + button_gap)
+        local button_y = by - row * (button_height + 6)
+        local button_width = math.min(cell_width, b[3])
+        o[#o + 1] = rr(bx, button_y, bx + button_width, button_y + button_height, 9, b[4], '00')
+        o[#o + 1] = tx_(bx + button_width / 2, button_y + button_height / 2, 14, '&HFFFFFF&', b[2], true, 5)
+        H.hits[#H.hits + 1] = { bx, button_y, bx + button_width, button_y + button_height, act = b[1], pop = true }
     end
     if c.kind == 'movie' then
         local qw = 64
@@ -2968,7 +2975,7 @@ function H.draw_popup(L, pr, o, used, want_d)
         end
     else
         local s = H.sub_line(c, nil)
-        local room = cx2 - bx - 4
+        local room = cx2 - cx1 - 8
         if s ~= '' and room > 60 then o[#o + 1] = tx_(cx2, by + 16, 13, MUTED, ass_escape(truncate(s, chars(13, room))), false, 6) end
     end
 end
@@ -5738,17 +5745,49 @@ function update_keybindings()
         end
 
         H.bind_mouse(handle_mouse_click)
+        local function smooth_scroll(delta)
+            local osd_w, osd_h = get_osd_size()
+            local max_scroll
+            if grid_mode then
+                local layout = get_grid_layout(osd_w, osd_h)
+                max_scroll = math.max(0, (math.ceil(#items / layout.cols) - layout.rows) * layout.cols)
+            else
+                max_scroll = math.max(0, #items - get_max_rows(osd_h))
+            end
+            scroll_target = math.max(0, math.min(max_scroll, scroll_target + delta))
+            if mp.get_property_bool('options/smooth-scrolling', true) == false then
+                scroll_offset = scroll_target
+                scroll_target = scroll_offset
+                render()
+                return
+            end
+            if scroll_anim then return end
+            local previous = mp.get_time()
+            scroll_anim = mp.add_periodic_timer(1 / math.max(30, mp.get_property_number('display-fps', 60)), function()
+                local now = mp.get_time()
+                local dt = math.max(0.001, math.min(0.05, now - previous))
+                previous = now
+                local remaining = scroll_target - scroll_offset
+                if math.abs(remaining) < 0.5 then
+                    scroll_offset = scroll_target
+                    scroll_anim:kill(); scroll_anim = nil
+                    render()
+                    return
+                end
+                scroll_offset = scroll_offset + remaining * (1 - math.exp(-12 * dt))
+                render()
+            end)
+        end
         H.bind_ui(mp.add_forced_key_binding, "WHEEL_UP", "df-wheel-up", function()
             if H.action then return end
             if #items == 0 then return end
             if grid_mode then
                 local osd_w, osd_h = get_osd_size()
                 local layout = get_grid_layout(osd_w, osd_h)
-                scroll_offset = math.max(0, scroll_offset - layout.cols)
+                smooth_scroll(-layout.cols)
             else
-                scroll_offset = math.max(0, scroll_offset - 2)
+                smooth_scroll(-2)
             end
-            render()
         end)
         H.bind_ui(mp.add_forced_key_binding, "WHEEL_DOWN", "df-wheel-down", function()
             if H.action then return end
@@ -5757,12 +5796,12 @@ function update_keybindings()
             if grid_mode then
                 local layout = get_grid_layout(osd_w, osd_h)
                 local max_scroll = math.max(0, (math.ceil(#items / layout.cols) - layout.rows) * layout.cols)
-                scroll_offset = math.min(max_scroll, scroll_offset + layout.cols)
+                smooth_scroll(layout.cols)
             else
                 local max_rows = get_max_rows(osd_h)
-                scroll_offset = math.min(math.max(0, #items - max_rows), scroll_offset + 2)
+                local max_scroll = math.max(0, #items - max_rows)
+                smooth_scroll(2)
             end
-            render()
         end)
 
         H.bind_ui(mp.add_forced_key_binding, "UP", "df-up", function()
