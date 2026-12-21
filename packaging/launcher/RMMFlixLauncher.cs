@@ -19,7 +19,6 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace RMMFlix
 {
@@ -28,38 +27,6 @@ namespace RMMFlix
         public const string Url = "http://172.16.50.4/";
     }
 
-    static class ExternalPlayers
-    {
-        static string AppPath(string name)
-        {
-            try
-            {
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + name))
-                    if (key != null) { string value = key.GetValue(null) as string; if (!String.IsNullOrEmpty(value) && File.Exists(value)) return value; }
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + name))
-                    if (key != null) { string value = key.GetValue(null) as string; if (!String.IsNullOrEmpty(value) && File.Exists(value)) return value; }
-            }
-            catch { }
-            return null;
-        }
-        public static string Vlc()
-        {
-            string root = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string candidate = Path.Combine(root, "VideoLAN", "VLC", "vlc.exe");
-            return File.Exists(candidate) ? candidate : AppPath("vlc.exe");
-        }
-        public static string PotPlayer()
-        {
-            string[] candidates = {
-                AppPath("PotPlayerMini64.exe"), AppPath("PotPlayerMini.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DAUM", "PotPlayer", "PotPlayerMini64.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DAUM", "PotPlayer", "PotPlayerMini.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "DAUM", "PotPlayer", "PotPlayerMini.exe")
-            };
-            foreach (string path in candidates) if (!String.IsNullOrEmpty(path) && File.Exists(path)) return path;
-            return null;
-        }
-    }
 
     static class Paths
     {
@@ -1442,8 +1409,6 @@ namespace RMMFlix
             SetEnv("DFX_DATA_DIR", Paths.Data);
             SetEnv("DFX_CACHE_DIR", Paths.Cache);
             SetEnv("DFX_PACKAGED", "1");
-            SetEnv("RMM_VLC_EXE", ExternalPlayers.Vlc());
-            SetEnv("RMM_POTPLAYER_EXE", ExternalPlayers.PotPlayer());
             SetEnv("DFX_NODE", nodeExe);
             SetEnv("DFX_MPV_COM", mpvCom);
             SetEnv("DFX_LAUNCHER", Application.ExecutablePath);   // the player's Settings button reopens this launcher with --setup

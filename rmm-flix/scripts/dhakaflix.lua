@@ -1479,7 +1479,6 @@ end
 
 local function activate_item(it, start, disp)
     if not it then return end
-    if it.isMedia and H.vlc_play(it, start, disp) then return end
     if it.isMedia or it.isImg then
         playing_bookmark_url = (view_mode == "bookmarks") and normalize_bookmark_key(it) or nil
         H.cur = it.isMedia and { url = it.url, title = it.title, folder = it.folder, server = it.server } or nil
@@ -3135,7 +3134,7 @@ function H.cur_card()
 end
 H.nav_stack, H.nav_page = {}, 'home'
 H.nav_names = { home = 'Home', movies = 'Movies', tv = 'TV Series', search = 'Search',
-    bookmarks = 'My List', downloads = 'Downloads', settings = 'Settings', download = 'Download', open_with = 'Open with',
+    bookmarks = 'My List', downloads = 'Downloads', settings = 'Settings', download = 'Download',
     copy = 'Copy link', detail = 'Details', folder = 'Browse', anime = 'Anime',
     continue = 'Continue Watching', library = 'Library' }
 H.nav_ov = mp.create_osd_overlay('ass-events')
@@ -3245,7 +3244,7 @@ function H.nav_snapshot()
 end
 
 function H.nav_push(page)
-    H.nav_stack[#H.nav_stack + 1] = H.nav_snapshot()
+    H.nav_stack = {}
     H.nav_page = page
 end
 
@@ -3559,17 +3558,6 @@ function H.action_draw()
     if a.kind == 'settings' then
         o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HFFFFFF&', 'Manage playback and metadata preferences.', false)
         H.action_button(o, x + 24, y + 126, 212, 'Open RMM Flix Settings', 'launch-settings')
-        H.action_button(o, x + 24, y + 182, 300, 'Open with: '..H.external_player_name(), 'switch-engine')
-    elseif a.kind == 'open_with' then
-        o[#o+1] = H.txt(x+24,y+76,16,'&HFFFFFF&',ass_escape(a.card and H.card_title(a.card) or 'Choose a video player'),true)
-        o[#o+1] = H.txt(x+24,y+110,14,'&HB3B3B3&','The library will remain open while the selected Windows player runs.',false)
-        local targets={}
-        if env_dir('RMM_VLC_EXE') then targets[#targets+1]={'VLC','vlc'} end
-        if env_dir('RMM_POTPLAYER_EXE') then targets[#targets+1]={'PotPlayer','potplayer'} end
-        targets[#targets+1]={'RMM Flix player','mpv'}
-        for i,target in ipairs(targets) do
-            H.action_button(o,x+24,y+150+(i-1)*52,pw-48,target[1], 'player:'..target[2],i==1 and '&H29204E&' or '&H383838&')
-        end
     elseif a.kind == 'downloads' then
         local jobs = H.download_jobs()
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
@@ -3744,32 +3732,6 @@ function H.action_command(command)
     if not a then return end
     if command == 'close' then H.action_close() return end
     if command == 'launch-settings' then H.launch_settings() return end
-    local player = command:match('^player:(%a+)$')
-    if a.kind == 'open_with' and player then
-        local target = H.target(a.card)
-        if not target or not target.url then H.flash('No video URL is available') H.action_close() return end
-        if player == 'mpv' then
-            H.action_close()
-            active=false H.cur=target sync_uosc() update_keybindings() render()
-            mp.commandv('loadfile',target.url,'replace')
-            return
-        end
-        local executable = player=='vlc' and env_dir('RMM_VLC_EXE') or player=='potplayer' and env_dir('RMM_POTPLAYER_EXE')
-        if not executable then H.flash(player=='vlc' and 'VLC is not installed' or 'PotPlayer is not installed') H.action_close() return end
-        local url=target.url
-        H.action_close()
-        mp.command_native_async({name='subprocess',playback_only=false,detach=true,args={executable,url}},function(ok,result)
-            if not ok or not result or result.status~=0 then H.flash('Could not open '..player) end
-        end)
-        return
-    end
-    if command == 'switch-engine' then
-    local modes={'auto','vlc','potplayer','mpv'}
-        for i,mode in ipairs(modes) do if mode==H.external_player then H.external_player=modes[i%#modes+1] break end end
-        H.write_json(BOOKMARK_DIR..'/playback-engine.json',{player=H.external_player})
-        H.action_draw()
-        return
-    end
     local index = command:match('^select:(%d+)$')
     if index then
         if a.kind == 'copy' and a.copying then return end
@@ -3803,7 +3765,6 @@ function H.action_command(command)
             local jobs = H.download_jobs()
             for _, j in ipairs(jobs) do if j.id == id then
                 if j.status == 'completed' and verb == 'play' and MEDIA_EXTS[get_ext(j.name or '')] then
-                    if H.vlc_play({url=j.destination,title=j.name,isMedia=true}, nil, j.name) then return end
                     H.action_close() active = false H.cur = nil
                     sync_uosc() update_keybindings() render()
                     mp.commandv('loadfile', j.destination, 'replace')
@@ -6890,19 +6851,6 @@ mp.add_timeout(0.5, function()
         if not data.error and data.groups then H.categories = data if active then render() end end
     end)
 end)
-H.external_player = (H.read_json(BOOKMARK_DIR..'/playback-engine.json') or {}).player or 'auto'
-function H.external_player_name()
-    local names={auto='Auto (VLC / PotPlayer)',vlc='VLC',potplayer='PotPlayer',mpv='mpv'}
-    return names[H.external_player] or names.auto
-end
-function H.vlc_enabled() return H.external_player~='mpv' and not H.pixel_test end
-function H.vlc_play(it, start, title)
-    if not H.vlc_enabled() then return false end
-    H.nav_push('open_with')
-    H.action={kind='open_with',card=H.bcard(it)}
-    H.action_draw()
-    return true
-end
 dofile(script_dir .. '/player_ui.lua')(H, mp, {
     library=function() return active end,
     back=function() return_to_browse_from_playback() end,
