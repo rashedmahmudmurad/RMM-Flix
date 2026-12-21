@@ -3686,6 +3686,10 @@ function H.action_open(kind, card, replace)
     H.download_request('files', { url = folder }, function(data)
         if not retained() then return end
         local files = data.files or {}
+        table.sort(files, function(left, right)
+            if left.isMedia ~= right.isMedia then return left.isMedia == true end
+            return (left.title or ''):lower() < (right.title or ''):lower()
+        end)
         if #files > 0 then
             modal.files = files
             for i, item in ipairs(files) do
@@ -3722,6 +3726,7 @@ function H.copy_to_clipboard(value)
         if data.ok ~= true then modal.copy_error = data.error or 'Clipboard worker did not confirm the copy'
         else
             modal.copied, modal.copied_text, modal.link_page = true, data.text or value, 1
+            H.download_toast('Copied')
             modal.copy_timer = mp.add_timeout(2, function()
                 if H.action == modal and modal.copied then H.action_close() end
             end)
@@ -3854,7 +3859,7 @@ function H.download_toast(message)
         H.txt(x + 18, y + 17, 14, '&HFFFFFF&', ass_escape(truncate(message, 53)), true)
     H.toast_ov:update()
     if H.toast_timer then H.toast_timer:kill() end
-    H.toast_timer = mp.add_timeout(6, function() H.toast_ov:remove() H.toast_timer = nil end)
+    H.toast_timer = mp.add_timeout(message == 'Copied' and 2 or 6, function() H.toast_ov:remove() H.toast_timer = nil end)
 end
 H.download_seen = nil
 function H.poll_downloads()
@@ -5704,13 +5709,13 @@ function H.run_selftest(mode, width, height)
                 H.copy_to_clipboard(files[1].url)
                 assert(modal.copying and not modal.copied)
                 callback({ ok = true, text = files[1].url })
-                assert(modal.copied and not modal.copying and #timers == 1)
+                assert(modal.copied and not modal.copying and #timers == 2)
                 local other = { kind = 'downloads' }
-                H.action = other timers[1]() assert(H.action == other, 'old timer closed a newer dialog')
+                H.action = other timers[2]() assert(H.action == other, 'old timer closed a newer dialog')
                 local failed = { kind = 'copy', files = { files[1] }, selected = 1, sizes = {} }
                 H.action = failed H.copy_to_clipboard(files[1].url)
                 callback({ error = 'Clipboard unavailable' })
-                assert(failed.copy_error and not failed.copied and not failed.copying and #timers == 1)
+                assert(failed.copy_error and not failed.copied and not failed.copying and #timers == 2)
                 mp.add_timeout = saved_timeout
             end)
             nav_test('copy.direct-file-copies-immediately', function()
