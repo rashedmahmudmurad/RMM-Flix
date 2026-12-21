@@ -14,7 +14,7 @@ RMM Flix is a Windows 10/11 media player for the single gateway **http://172.16.
 
 ## Install
 
-Download `RMM-Flix-Setup-0.1.4.exe` or `RMM-Flix-Portable.zip` from the release. Verify against `SHA256SUMS.txt`. Install, or extract the portable ZIP into a writable folder and run `RMMFlix.exe`. The first-run screen has no gateway field: the address is fixed. Use **Test connection** to check network access.
+Download `RMM-Flix-Setup-0.1.5.exe` or `RMM-Flix-Portable.zip` from the release. Verify against `SHA256SUMS.txt`. Install, or extract the portable ZIP into a writable folder and run `RMMFlix.exe`. The first-run screen has no gateway field: the address is fixed. Use **Test connection** to check network access.
 
 On first launch, RMM Flix downloads pinned mpv and 7-Zip components **directly from their upstream distributors** and checks SHA-256 before use. mpv is not included in either RMM Flix package. The installer is unsigned, so Windows SmartScreen may warn.
 
