@@ -3547,9 +3547,7 @@ function H.action_draw()
     if a.kind == 'settings' then
         o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HFFFFFF&', 'Manage playback and metadata preferences.', false)
         H.action_button(o, x + 24, y + 126, 212, 'Open RMM Flix Settings', 'launch-settings')
-        if env_dir('RMM_VLC_HOST') then
-            H.action_button(o, x + 24, y + 182, 275, 'Video player: '..(H.vlc_enabled() and 'VideoLAN' or 'mpv'), 'switch-engine')
-        end
+        H.action_button(o, x + 24, y + 182, 300, 'Open with: '..H.external_player_name(), 'switch-engine')
     elseif a.kind == 'downloads' then
         local jobs = H.download_jobs()
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
@@ -3716,8 +3714,9 @@ function H.action_command(command)
     if command == 'close' then H.action_close() return end
     if command == 'launch-settings' then H.launch_settings() return end
     if command == 'switch-engine' then
-        H.use_mpv = H.vlc_enabled()
-        H.write_json(BOOKMARK_DIR..'/playback-engine.json',{mpv=H.use_mpv})
+        local modes={'auto','vlc','potplayer','mpv'}
+        for i,mode in ipairs(modes) do if mode==H.external_player then H.external_player=modes[i%#modes+1] break end end
+        H.write_json(BOOKMARK_DIR..'/playback-engine.json',{player=H.external_player})
         H.action_draw()
         return
     end
@@ -3883,7 +3882,7 @@ function H.feat_step(d)
     render()
 end
 mp.add_periodic_timer(8, function()
-    if active and not H.vlc_busy and H.row == 0 and view_mode == 'home' and #H.featured > 1 and not H.popup and not H.action
+    if active and H.row == 0 and view_mode == 'home' and #H.featured > 1 and not H.popup and not H.action
         and not (H.hover_draw and H.hover_draw:match('^0:')) then H.feat_step(1) end
 end)
 function H.page(r, d)
@@ -6529,7 +6528,7 @@ mp.register_event('shutdown', function() if H.pc_timer then pcall(H.pc_save) end
 -- closed=true at shutdown. "at" is in ms. Written to a temporary file first, so a reader never sees half a file.
 H.PB_STATE = CACHE_DIR .. '/playback_state.json'
 function H.hb_write(closed)
-    local playing = not closed and (H.vlc_busy == true or not mp.get_property_bool('idle-active', false))
+    local playing = not closed and not mp.get_property_bool('idle-active', false)
     local tmp = H.PB_STATE .. '.tmp'
     local f = io.open(tmp, 'w')
     if not f then return end
@@ -6757,38 +6756,22 @@ mp.add_timeout(0.5, function()
         if not data.error and data.groups then H.categories = data if active then render() end end
     end)
 end)
-H.use_mpv = (H.read_json(BOOKMARK_DIR..'/playback-engine.json') or {}).mpv == true
-function H.vlc_enabled()
-    return env_dir('RMM_VLC_HOST') and not H.use_mpv and not H.pixel_test
+H.external_player = (H.read_json(BOOKMARK_DIR..'/playback-engine.json') or {}).player or 'auto'
+function H.external_player_name()
+    local names={auto='Auto (VLC / PotPlayer)',vlc='VLC',potplayer='PotPlayer',mpv='mpv'}
+    return names[H.external_player] or names.auto
 end
+function H.vlc_enabled() return H.external_player~='mpv' and not H.pixel_test end
 function H.vlc_play(it, start, title)
-    local host = env_dir('RMM_VLC_HOST')
     if not H.vlc_enabled() then return false end
-    if H.vlc_busy then H.flash('A video is already open') return true end
-    local watch = H.watch_map[it.url]
-    local seconds = math.max(0, math.floor(tonumber(start) or (watch and tonumber(watch.pos)) or 0))
-    H.vlc_busy = true
-    H.hb_write(false)
+    local requested=H.external_player
+    local vlc,pot=env_dir('RMM_VLC_EXE'),env_dir('RMM_POTPLAYER_EXE')
+    local executable=requested=='vlc' and vlc or requested=='potplayer' and pot or (vlc or pot)
+    if requested=='auto' and not executable then return false end
+    if not executable then H.flash((requested=='vlc' and 'VLC' or 'PotPlayer')..' is not installed. Choose another player in Settings.',5) return true end
     if H.save_routes then H.save_routes() end
-    mp.set_property_bool('user-data/rmm/vlc-playing', true)
-    mp.command_native_async({name='subprocess', playback_only=false, capture_stdout=true,
-        args={host,it.url,title or media_display_title(it),tostring(seconds)}}, function(ok, result)
-        H.vlc_busy = false
-        H.hb_write(false)
-        mp.set_property_bool('user-data/rmm/vlc-playing', false)
-        if not ok or not result or result.status ~= 0 then
-            H.flash('VLC could not play this file. Your browsing position was kept.', 5)
-            return
-        end
-        local state = utils.parse_json(result.stdout or '')
-        if state and tonumber(state.duration) and tonumber(state.position) then
-            mp.msg.info(string.format('LibVLC returned at %.2f / %.2f seconds',state.position,state.duration))
-            local previous, pos, dur = H.cur, H.last_pos, H.last_dur
-            H.cur, H.last_pos, H.last_dur = it, state.position, state.duration
-            H.record_progress()
-            H.cur, H.last_pos, H.last_dur = previous, pos, dur
-        end
-        render()
+    mp.command_native_async({name='subprocess',playback_only=false,detach=true,args={executable,it.url}},function(ok,result)
+        if not ok or not result or result.status~=0 then H.flash('Could not open '..H.external_player_name(),5) end
     end)
     return true
 end
@@ -6891,7 +6874,7 @@ function H.restore_routes()
     render()
 end
 H.go_home()
-if env_dir('DFX_PACKAGED') or env_dir('RMM_VLC_HOST') then
+if env_dir('DFX_PACKAGED') then
     local ok,err=pcall(H.restore_routes)
     if not ok then mp.msg.warn('Cannot restore library session: '..tostring(err)) H.go_home() end
     mp.register_event('shutdown',H.save_routes)

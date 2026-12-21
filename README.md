@@ -1,6 +1,6 @@
 # RMM Flix
 
-RMM Flix is a Windows 10/11 media player for the single gateway **http://172.16.50.4/**. It indexes movies and series and displays the library using mpv. The development build uses the installed 64-bit [VLC 3.x desktop runtime](https://www.videolan.org/vlc/) for video playback when available in the default Program Files location. VLC is not bundled. Without that runtime, playback stays in mpv.
+RMM Flix is a Windows 10/11 media player for the single gateway **http://172.16.50.4/**. It indexes movies and series and displays the library using mpv. Videos open in an already-installed external VLC or PotPlayer when selected; mpv remains available as the built-in fallback. RMM Flix does not bundle either external player.
 
 ## Features
 
@@ -8,8 +8,8 @@ RMM Flix is a Windows 10/11 media player for the single gateway **http://172.16.
 - Poster cards with Play, My List, Download, and Copy link actions; live ranked search and folder browsing.
 - Direct-file Download dialog and persistent downloads panel (`J`). Downloads use a two-transfer queue, `.part` files, pause/resume, and a default destination of `%USERPROFILE%\Downloads\RMM Flix`. Select a different folder in the dialog if needed.
 - Copy link dialog (`C`) for direct percent-encoded file URLs, with a Copy all links option for folders with multiple files. Download is also available with `D`.
-- The VideoLAN player keeps the library open underneath. Back, Escape, or closing the playback window returns to your place. On a normal app restart the library also restores its browsing trail, folder page, sort, filter and search. Temporary actions such as copying links are not replayed.
-- Use Settings → Video player to switch between VideoLAN and mpv. The mpv player retains its series auto-next, gateway-folder subtitles, uosc controls and thumbfast previews.
+- The library stays open underneath external players. Closing a player returns to your place. On an app restart the library restores its browsing trail, folder page, sort, filter and search.
+- Settings lets you choose external VLC, external PotPlayer, automatic external-player detection, or mpv.
 - Optional TMDB details/backdrops in Settings, **off by default**. Folder pictures remain the poster source. No TMDB credentials are bundled in standard packages.
 
 ## Install
