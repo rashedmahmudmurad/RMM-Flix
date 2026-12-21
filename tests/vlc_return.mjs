@@ -50,7 +50,7 @@ try{
  mp.commandv('quit',(s.url=='${folder}' and s.page==2 and s.sort=='year' and s.count==1) and '0' or '3')end)`);
  const route=JSON.parse(fs.readFileSync(session)).frames.at(-1);assert.equal(route.filter,'ex');
  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp,'vlc-memory.json'))).Recent[0].Time,0,'finished video must restart from the beginning');
- await launch('info',`mp.add_timeout(1.2,function()mp.commandv('mouse','70','337','0')end)
+ await launch('info',`mp.add_timeout(1.2,function()mp.commandv('mouse','70','302','0')end)
  mp.add_timeout(2,function()mp.commandv('quit')end)`);
  assert.equal(JSON.parse(fs.readFileSync(session)).frames.at(-1).page,'detail');
  await launch('restoreInfo',`mp.add_timeout(1.8,function()mp.commandv('quit')end)`);

@@ -28,6 +28,7 @@ test('directory parser preserves symbols and double spaces, rejects external/par
 test('portal + four servers: categories, posters, buckets, seasons, plain files, pagination and cache', async () => {
   const servers = [], roots = []; let requests = 0;
   const listing = new Map([
+    ['/Mixed/', anchor('Cover.tiff') + anchor('notes.nfo') + anchor('captions.srt') + anchor('music.mp3') + anchor('Movie.mp4') + anchor('Extras/')],
     ['/', anchor('English%20Movies/', 'English Movies') + anchor('Korean%20TV/', 'Korean TV') + anchor('Games/', 'Games') + anchor('Software/', 'Software') + anchor('Documentaries/', 'Documentaries')],
     ['/English%20Movies/', anchor('(2026)/', '(2026)')],
     ['/English%20Movies/(2026)/', anchor(encodeURIComponent('★ ♥ ♦  Film') + '/', '★ ♥ ♦  Film')],
@@ -65,6 +66,10 @@ test('portal + four servers: categories, posters, buckets, seasons, plain files,
     assert.equal(categoryPage.entries.length, 2);
     assert.ok(categoryPage.entries.every(x => Number.isInteger(x.count)));
     const year = await browser.list({ url: roots[0] + 'English%20Movies/' });
+    const mixed = await browser.list({ url: roots[0] + 'Mixed/' });
+    assert.deepEqual(mixed.entries.map(e => e.title), ['Extras', 'Movie.mp4']);
+    assert.equal(mixed.total, 2);
+    assert.ok((await browser.directory(roots[0] + 'Mixed/')).some(e => e.isSub), 'subtitles still available to the chooser');
     assert.equal(year.entries[0].title, '(2026)');
     assert.equal(year.entries[0].count, 1);
     const films = await browser.list({ url: roots[0] + 'English%20Movies/(2026)/' });

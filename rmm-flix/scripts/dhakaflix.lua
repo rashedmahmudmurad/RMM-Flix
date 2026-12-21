@@ -3170,10 +3170,16 @@ function H.nav_draw()
     local cw = compact and math.max(1, math.floor((w - x - 5) / #H.nav_tabs)) or nil
     local short = { tv = 'TV', bookmarks = 'List', downloads = 'DL', settings = 'Set' }
     local selected_page = H.nav_page
+    local active_tab = selected_page
+    if selected_page == 'folder' and H.browser then
+        local group = H.browser.group
+        if group == 'Movies' then active_tab = 'movies'
+        elseif group == 'TV Series' then active_tab = 'tv' end
+    end
     for _, page in ipairs(H.nav_tabs) do
         local label = compact and (short[page] or H.nav_names[page]) or H.nav_names[page]
         local width = cw or (#label * 8 + 24)
-        local current = page == selected_page or (page == 'downloads' and selected_page == 'download')
+        local current = page == active_tab or (page == 'downloads' and selected_page == 'download')
         if current then
             o[#o + 1] = H.rrect(x, 4, x + width, 42, 5, '&H30222D&', '00')
             o[#o + 1] = ass_rect(x + 3, 42, x + width - 3, 45, H.THEME.red)
@@ -3962,7 +3968,9 @@ function H.act(h)
     local a = h.act
     H.debug_hit(a)
     if a == 'browse-group' then H.browser_open(nil, h.group)
-    elseif a == 'browse-open' then H.browser_open(h.url, nil, h.plain)
+    elseif a == 'browse-open' then
+        if h.index then selected = h.index end
+        H.browser_open(h.url, nil, h.plain)
     elseif a == 'browse-sort' then H.browser.sort = h.sort H.browser.page = 1 H.browser_fetch()
     elseif a == 'browse-page' then H.browser.page = h.page H.browser_fetch()
     elseif a == 'browse-filter' then H.browser.filtering = not H.browser.filtering H.clear_control_focus() render()
@@ -6599,6 +6607,9 @@ function H.browser_fetch()
     if not b then return end
     local w, h = get_osd_size()
     b.limit = math.max(1, math.min(24, math.max(1, math.floor((h - 270) / 136)) * (w >= 900 and 2 or 1)))
+    if b.group and not b.url then
+        b.limit = math.max(1, math.min(48, math.floor((h - 278) / 62) * (w >= 900 and 2 or 1)))
+    end
     b.loading, b.error = true, nil
     b.serial = (b.serial or 0) + 1
     local serial = b.serial
@@ -6657,7 +6668,8 @@ function H.browser_draw()
     local cover = H.action and { 0, 0, w, h } or pr
     H.category_bar(o, w)
     local function button(x, y, width, label, action)
-        o[#o + 1] = H.rrect(x, y, x + width, y + 30, 5, '&H3B3036&', '00')
+        local fill = action.act == 'browse-play' and '&H1818A9&' or '&H484848&'
+        o[#o + 1] = H.rrect(x, y, x + width, y + 30, 5, fill, '00')
         o[#o + 1] = H.txt(x + 9, y + 5, 15, '&HFFFFFF&', ass_escape(label), true)
         action[1], action[2], action[3], action[4] = x, y, x + width, y + 30
         H.hits[#H.hits + 1] = action
@@ -6676,40 +6688,56 @@ function H.browser_draw()
     local cols, gap = w >= 900 and 2 or 1, 16
     local cw = math.floor((w - 72 - gap * (cols - 1)) / cols)
     local ov = 0
-    for i, entry in ipairs(data.entries) do
-        local x, y = 36 + (i - 1) % cols * (cw + gap), 230 + math.floor((i - 1) / cols) * 136
-        if y + 128 > h - 48 then break end
-        o[#o + 1] = H.rrect(x, y, x + cw, y + 124, 8, '&H2D232A&', '00')
-        if entry.isDir then H.hits[#H.hits + 1] = { x, y, x + cw, y + 124, act = 'browse-open', url = entry.url, plain = entry.plain } end
-        local poster = entry.presentation == 'poster' and not entry.plain
-        local textx = x + (poster and 84 or 14)
-        if poster then ov = H.poster(o, used, ov, entry, x + 8, y + 8, 64, 96, cover, entry.title) end
-        local tag = entry.season and ('SEASON / ' .. tostring(entry.count or '?') .. ' items') or
-            (entry.isDir and ('FOLDER / ' .. tostring(entry.count or '?') .. ' items') or (entry.plain and 'FILE' or 'VIDEO / SUBTITLE'))
-        o[#o + 1] = H.txt(textx, y + 9, 13, '&HACBDBD&', tag, true)
-        o[#o + 1] = H.txt(textx, y + 32, 18, '&HFFFFFF&', ass_escape(truncate(entry.title, math.floor((cw - (textx - x) - 24) / 10))), true)
-        if entry.isDir then
-            button(textx, y + 58, 90, 'Open', { act = 'browse-open', url = entry.url, plain = entry.plain })
-            if entry.episodes and #entry.episodes > 0 then
-                local titles = {}
-                for j = 1, math.min(2, #entry.episodes) do titles[#titles + 1] = entry.episodes[j].title end
-                o[#o + 1] = H.txt(textx, y + 97, 14, '&HD5CCD2&', ass_escape(truncate(table.concat(titles, ' / '), math.floor((cw - 28) / 8))), false)
+    if b.group and not b.url then
+        if not b.loading and not b.error and #data.entries==0 then
+            o[#o+1]=H.txt(36,240,17,'&HB3B3B3&',b.filter~='' and 'No matching folders' or 'No folders listed by the gateway',false)
+        end
+        for i, entry in ipairs(data.entries) do
+            local x = 36 + (i-1)%cols * (cw+gap)
+            local y = 230 + math.floor((i-1)/cols)*62
+            o[#o+1]=H.rrect(x,y,x+cw,y+54,6,'&H353535&','00')
+            o[#o+1]=H.txt(x+16,y+15,18,'&HFFFFFF&',ass_escape(truncate(entry.title,math.floor((cw-60)/11))),true)
+            o[#o+1]=H.txt(x+cw-28,y+15,18,'&HB3B3B3&','>',true)
+            H.hits[#H.hits+1]={x,y,x+cw,y+54,act='browse-open',url=entry.url,plain=entry.plain,index=i}
+        end
+    else
+        for i, entry in ipairs(data.entries) do
+            local x, y = 36 + (i - 1) % cols * (cw + gap), 230 + math.floor((i - 1) / cols) * 136
+            if y + 128 > h - 48 then break end
+            o[#o + 1] = H.rrect(x, y, x + cw, y + 124, 8, '&H2D232A&', '00')
+            if entry.isDir then H.hits[#H.hits + 1] = { x, y, x + cw, y + 124, act = 'browse-open', url = entry.url, plain = entry.plain, index=i } end
+            local poster = entry.presentation == 'poster' and not entry.plain
+            local textx = x + (poster and 84 or 14)
+            if poster then ov = H.poster(o, used, ov, entry, x + 8, y + 8, 64, 96, cover, entry.title) end
+            local tag = entry.season and ('SEASON / ' .. tostring(entry.count or '?') .. ' items') or
+                (entry.isDir and ('FOLDER / ' .. tostring(entry.count or '?') .. ' items') or (entry.plain and 'FILE' or 'VIDEO'))
+            o[#o + 1] = H.txt(textx, y + 9, 13, '&HACBDBD&', tag, true)
+            o[#o + 1] = H.txt(textx, y + 32, 18, '&HFFFFFF&', ass_escape(truncate(entry.title, math.floor((cw - (textx - x) - 24) / 10))), true)
+            if entry.isDir then
+                button(textx, y + 58, 72, 'Open', { act = 'browse-open', url = entry.url, plain = entry.plain, index=i })
+                if not poster and entry.episodes and #entry.episodes > 0 then
+                    local titles = {}
+                    for j = 1, math.min(2, #entry.episodes) do titles[#titles + 1] = entry.episodes[j].title end
+                    o[#o + 1] = H.txt(textx, y + 97, 14, '&HD5CCD2&', ass_escape(truncate(table.concat(titles, ' / '), math.floor((cw - 28) / 8))), false)
+                end
             end
-        elseif entry.isMedia and not entry.plain then
-            button(textx, y + 58, 70, 'Play', { act = 'browse-play', item = entry, index=i })
-        end
-        local ax = textx
-        if not entry.plain and (poster or entry.isMedia) then
-            button(ax, y + 92, 48, 'Info', { act = 'browse-info', index = i }) ax = ax + 54
-            button(ax, y + 92, 52, '+List', { act = 'bookmark', card = H.browser_card(entry) }) ax = ax + 58
-        end
-        if not entry.isDir or poster then
-            local target = poster and { title = entry.title, url = entry.playUrl, isMedia = true, folder = entry.url, server = entry.server } or entry
-            if entry.plain then target.isFile = true end
-            local card = { kind = 'file', item = target }
-            button(ax, y + 92, 82, 'Download', { act = 'download', card = card })
-            button(ax + 88, y + 92, 78, 'Copy link', { act = 'copy', card = card })
-            if poster then button(textx + 100, y + 58, 70, 'Play', { act = 'browse-play', item = target, index=i }) end
+            local ax = textx
+            if not entry.plain and (poster or entry.isMedia) then
+                local secondary = textx + (poster and 80 or 0)
+                button(secondary, y + 58, 60, 'Info', { act = 'browse-info', index = i })
+                button(secondary + 68, y + 58, 86, 'My List', { act = 'bookmark', card = H.browser_card(entry) })
+            end
+            if not entry.isDir or poster then
+                local target = poster and { title = entry.title, url = entry.playUrl, isMedia = true, folder = entry.url, server = entry.server } or entry
+                if entry.plain then target.isFile = true end
+                local card = { kind = 'file', item = target }
+                if not entry.plain and target.isMedia then
+                    button(ax, y + 92, 74, 'Play', { act = 'browse-play', item = target, index=i })
+                    ax = ax + 82
+                end
+                button(ax, y + 92, 106, 'Download', { act = 'download', card = card })
+                button(ax + 114, y + 92, 98, 'Copy link', { act = 'copy', card = card })
+            end
         end
     end
     if b.page > 1 then button(36, h - 40, 95, '< Prev', { act = 'browse-page', page = b.page - 1 }) end

@@ -12,6 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = path.join(root, 'packaging/out/work/RMMFlix/app');
 const downloadSmoke = process.argv.includes('--downloads');
 const clipboardSmoke = process.argv.includes('--clipboard');
+const cardSmoke = process.argv.includes('--cards');
 if (downloadSmoke && clipboardSmoke) throw new Error('Run download and clipboard smoke checks separately');
 const mpv = process.argv.slice(2).find(arg => !arg.startsWith('--')) || path.join(root, 'packaging/out/bootstrap-check/mpv-20261210-afd386480c/mpv.com');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rmm-browse-player-'));
@@ -88,7 +89,7 @@ at(1.1, function() check('browse-loaded', function(s) return s.count == 2 and no
 at(1.2, function() click(100,120) end)
 at(1.8, function() check('movies-category', function(s) return s.group == 'Movies' and s.count == 1 end) click(60,280) end)
 at(2.4, function() check('english-folder', function(s) return s.url:find('English%%20Movies/$') and s.count == 1 end) click(60,280) end)
-at(3.0, function() check('year-folder', function(s) return s.url:find('/%(2026%)/$') and s.count == 1 end) click(140,337) end)
+at(3.0, function() check('year-folder', function(s) return s.url:find('/%(2026%)/$') and s.count == 1 end) click(225,302) end)
 at(3.5, function() mp.commandv('keypress','ESC') end)
 at(3.9, function() check('detail-back-to-folder', function(s) return s.url:find('/%(2026%)/$') and not s.loading end) click(245,177) end)
 at(4.5, function() check('year-sort', function(s) return s.sort == 'year' end) click(400,177) mp.commandv('keypress','E') end)
@@ -138,6 +139,22 @@ at(14.3, function() cc('copy-auto-closed', function(s) return s.kind == 'closed'
 at(15.4, function() cc('copy-reopened-and-copied', function(s) return s.kind == 'copy' and s.copied end) mp.commandv('keypress','ESC') end)
 at(15.8, function() cc('copy-Escape-closed', function(s) return s.kind == 'closed' end) end)
 at(16.0, function() mp.commandv('quit') end)
+` : cardSmoke ? `
+at(9.6, function() click(35,23) end)
+at(9.9, function() click(405,23) end)
+at(10.4, function() click(100,120) end)
+at(10.9, function() click(60,280) end)
+at(11.4, function() click(60,280) end)
+at(12.0, function() click(150,302) end)
+at(12.7, function()
+ check('only-video-in-mixed-folder',function(s) return s.url:find('/Example/$') and s.count==1 and s.total==1 end)
+ mp.commandv('screenshot-to-file',[[${path.join(temp,'folder.png').replaceAll('\\','/')}]],'window')
+ click(78,336)
+end)
+at(14.2, function()
+ check('visible-folder-play-button',function() return (mp.get_property('path') or ''):find('/Example.mp4',1,true) and mp.get_property_number('time-pos',0)>0 end)
+ mp.commandv('quit')
+end)
 ` : "at(10.0, function() mp.commandv('quit') end)"}
 local ready
 ready = mp.add_periodic_timer(0.05, function()
@@ -165,6 +182,7 @@ try {
     `--script=${path.join(app, 'config/scripts/uosc')}`, `--script=${path.join(app, 'config/scripts/thumbfast.lua')}`,
     `--script=${path.join(root, 'rmm-flix/scripts/dhakaflix.lua')}`, `--script=${probe}`,
     '--script-opts=rmm-debug=yes', '--geometry=1360x800', '--ao=null', `--log-file=${log}`, '--msg-level=all=no'];
+  if (cardSmoke) args.push('--image-display-duration=inf',path.join(root,'shared/about/tmdb_logo_blue_short.png'));
   fs.writeFileSync(log, '');
   const player = spawn(mpv, args, { cwd: root, env, stdio: 'ignore' });
   let playerStopped = false;
@@ -189,7 +207,8 @@ try {
   console.log(text.split(/\r?\n/).filter(line => /\[probe\].*(?:PASS|FAIL)|summary|FAIL .*\[/.test(line)).join('\n'));
   const failures = text.split(/\r?\n/).filter(line => /FAIL |rmm-selftest aborted|Lua error|stack traceback|action=.* err:/.test(line));
   assert.deepEqual(failures, [], 'Player failures');
-  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 16 : clipboardSmoke ? 14 : 10);
+  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 16 : clipboardSmoke ? 14 : cardSmoke ? 12 : 10);
+  if (cardSmoke) console.log('Folder screenshot:',path.join(temp,'folder.png'));
   assert.equal((text.match(/summary pass=203 fail=0/g) || []).length, 2);
   if (downloadSmoke) {
     assert.ok((await slowStart).job, 'background download start');
