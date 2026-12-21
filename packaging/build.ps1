@@ -269,6 +269,8 @@ if ($LASTEXITCODE -eq 0) { & (J $Work 'makeicon.exe') $BrandIcon }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $BrandIcon)) { throw "brand icon generation failed" }
 $Icon = $BrandIcon
 if (-not (Test-Path $Csc)) { throw "C# compiler from .NET Framework 4.x not found: $Csc" }
+& $Csc /nologo /optimize+ /langversion:5 /target:winexe /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/out:$(J $App 'rmm-flix' 'RmmPlayback.exe')" (J $Pkg "launcher" "VlcPlayback.cs")
+if ($LASTEXITCODE -ne 0) { throw "LibVLC playback host build failed" }
 & $Csc /nologo /optimize+ /target:exe "/out:$(J $App 'rmm-flix' 'img2bgra.exe')" (J $Src "img2bgra.cs")
 if ($LASTEXITCODE -ne 0) { throw "img2bgra build failed" }
 $BuildInfo = J $Work "BuildInfo.cs"

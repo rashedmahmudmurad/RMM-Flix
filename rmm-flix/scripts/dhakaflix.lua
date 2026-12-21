@@ -1427,6 +1427,10 @@ local function do_search(q)
     items.h3d = (items.h3d or 0) + n3d
     selected = 1
     scroll_offset = 0
+    if H.restore_search and H.restore_search.query == q then
+        selected, scroll_offset = H.saved_selection(H.restore_search, items)
+        if not warming then H.restore_search = nil end
+    end
     local more = ''
     if warming then more = string.format(' - search index still preparing (%d%%)', math.floor(SK.built * 100 / math.max(#raw_lines, 1)))
     elseif truncated then more = string.format(' - best of %d+, add words to narrow', #cands)
@@ -1473,6 +1477,7 @@ end
 
 local function activate_item(it, start, disp)
     if not it then return end
+    if it.isMedia and H.vlc_play(it, start, disp) then return end
     if it.isMedia or it.isImg then
         playing_bookmark_url = (view_mode == "bookmarks") and normalize_bookmark_key(it) or nil
         H.cur = it.isMedia and { url = it.url, title = it.title, folder = it.folder, server = it.server } or nil
@@ -3215,7 +3220,7 @@ end
 
 function H.nav_snapshot()
     return {
-        page = H.nav_page, mode = view_mode, url = current_url, items = items, selected = selected, scroll = scroll_offset,
+        page = H.nav_page, mode = view_mode, url = current_url, items = items, selected = selected, scroll = scroll_offset, control_focus=H.control_focus,
         query = search_query, caret = caret_pos, select_all = select_all, focused = search_focused, pending = search_timer ~= nil,
         grid = grid_mode, status = status_msg, confirm = confirm_clear_all, popup = H.popup and H.popup.pinned and H.popup or nil,
         action = H.action, browser = H.browser, row = H.row, vscroll = H.vscroll, featured = H.feat_idx, cols = H.nav_copy(H.cols),
@@ -3257,8 +3262,10 @@ function H.nav_back()
     H.row, H.vscroll, H.feat_idx, H.cols, H.hscroll = prev.row, prev.vscroll, prev.featured, prev.cols, prev.hscroll
     H.lview, H.lrow0, H.lsel, H.lfocus = prev.lview, prev.lrow, prev.lsel, prev.lfocus
     H.lside, H.lsoff, H.lfly, H.lsort, H.lflt = prev.lside, prev.lsoff, prev.lfly, prev.lsort, prev.lflt
+    H.control_focus = prev.control_focus
     update_keybindings()
     if prev.pending and H.nav_page == 'search' then schedule_search(search_query)
+    elseif H.nav_page == 'folder' and H.browser and H.browser.restore then H.browser_fetch()
     else render() end
     if view_mode == 'bookmarks' then check_bookmarks_availability() end
     return true
@@ -3420,7 +3427,7 @@ function H.play(it, start, disp)
         load_folder(it.url)
         return
     end
-    H.kill_popup()
+    if not (it.isMedia and H.vlc_enabled()) then H.kill_popup() end
     local w = H.watch_map[it.url]
     if not start and w and tonumber(w.pos) then start = w.pos end
     activate_item(it, start, disp)
@@ -3534,6 +3541,9 @@ function H.action_draw()
     if a.kind == 'settings' then
         o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HFFFFFF&', 'Manage playback and metadata preferences.', false)
         H.action_button(o, x + 24, y + 126, 212, 'Open RMM Flix Settings', 'launch-settings')
+        if env_dir('RMM_VLC_HOST') then
+            H.action_button(o, x + 24, y + 182, 275, 'Video player: '..(H.vlc_enabled() and 'VideoLAN' or 'mpv'), 'switch-engine')
+        end
     elseif a.kind == 'downloads' then
         local jobs = H.download_jobs()
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
@@ -3699,6 +3709,12 @@ function H.action_command(command)
     if not a then return end
     if command == 'close' then H.action_close() return end
     if command == 'launch-settings' then H.launch_settings() return end
+    if command == 'switch-engine' then
+        H.use_mpv = H.vlc_enabled()
+        H.write_json(BOOKMARK_DIR..'/playback-engine.json',{mpv=H.use_mpv})
+        H.action_draw()
+        return
+    end
     local index = command:match('^select:(%d+)$')
     if index then
         if a.kind == 'copy' and a.copying then return end
@@ -3732,6 +3748,7 @@ function H.action_command(command)
             local jobs = H.download_jobs()
             for _, j in ipairs(jobs) do if j.id == id then
                 if j.status == 'completed' and verb == 'play' and MEDIA_EXTS[get_ext(j.name or '')] then
+                    if H.vlc_play({url=j.destination,title=j.name,isMedia=true}, nil, j.name) then return end
                     H.action_close() active = false H.cur = nil
                     sync_uosc() update_keybindings() render()
                     mp.commandv('loadfile', j.destination, 'replace')
@@ -3860,7 +3877,7 @@ function H.feat_step(d)
     render()
 end
 mp.add_periodic_timer(8, function()
-    if active and view_mode == 'home' and #H.featured > 1 and not H.popup and not H.action
+    if active and not H.vlc_busy and H.row == 0 and view_mode == 'home' and #H.featured > 1 and not H.popup and not H.action
         and not (H.hover_draw and H.hover_draw:match('^0:')) then H.feat_step(1) end
 end)
 function H.page(r, d)
@@ -3950,7 +3967,9 @@ function H.act(h)
     elseif a == 'browse-page' then H.browser.page = h.page H.browser_fetch()
     elseif a == 'browse-filter' then H.browser.filtering = not H.browser.filtering H.clear_control_focus() render()
     elseif a == 'browse-filter-clear' then H.browser.filter = '' H.browser.page = 1 H.browser_fetch()
-    elseif a == 'browse-play' then H.play(h.item)
+    elseif a == 'browse-play' then
+        if h.index then selected = h.index end
+        H.play(h.item)
     elseif a == 'browse-info' then
         selected = h.index
         H.open_popup({ h[1], h[2], h[3], h[4], r = -1, i = h.index }, true) render()
@@ -6502,7 +6521,7 @@ mp.register_event('shutdown', function() if H.pc_timer then pcall(H.pc_save) end
 -- closed=true at shutdown. "at" is in ms. Written to a temporary file first, so a reader never sees half a file.
 H.PB_STATE = CACHE_DIR .. '/playback_state.json'
 function H.hb_write(closed)
-    local playing = not closed and not mp.get_property_bool('idle-active', false)
+    local playing = not closed and (H.vlc_busy == true or not mp.get_property_bool('idle-active', false))
     local tmp = H.PB_STATE .. '.tmp'
     local f = io.open(tmp, 'w')
     if not f then return end
@@ -6559,7 +6578,7 @@ function H.category_bar(o, width)
         H.hits[#H.hits + 1] = { x, 91, x + cw, 149, act = 'browse-group', group = group }
     end
 end
-function H.browser_open(url, group, plain)
+function H.browser_open(url, group, plain, saved)
     if url == GATEWAY_URL then url = nil end
     H.nav_push('folder')
     H.nav_clear_layers()
@@ -6567,6 +6586,10 @@ function H.browser_open(url, group, plain)
     items, selected, scroll_offset = {}, 1, 0
     search_query, search_focused = '', false
     H.browser = { url = url, group = group, plain = plain == true, sort = 'newest', filter = '', page = 1 }
+    if saved then
+        H.browser.sort, H.browser.filter, H.browser.page = saved.sort or 'newest', saved.filter or '', saved.number or 1
+        H.browser.restore = saved
+    end
     update_keybindings()
     H.browser_fetch()
     return true
@@ -6604,6 +6627,10 @@ function H.browser_fetch()
         if H.browser == b and H.browser_active() then
             items = b.data and b.data.entries or {}
             selected, scroll_offset = 1, 0
+            if b.restore and b.data then
+                selected, scroll_offset = H.saved_selection(b.restore, items)
+                b.restore = nil
+            end
             mp.msg.info(string.format('browse page=%d entries=%d total=%d error=%s', b.page, #items, b.data and b.data.total or 0, tostring(b.error)))
             render()
         end
@@ -6669,7 +6696,7 @@ function H.browser_draw()
                 o[#o + 1] = H.txt(textx, y + 97, 14, '&HD5CCD2&', ass_escape(truncate(table.concat(titles, ' / '), math.floor((cw - 28) / 8))), false)
             end
         elseif entry.isMedia and not entry.plain then
-            button(textx, y + 58, 70, 'Play', { act = 'browse-play', item = entry })
+            button(textx, y + 58, 70, 'Play', { act = 'browse-play', item = entry, index=i })
         end
         local ax = textx
         if not entry.plain and (poster or entry.isMedia) then
@@ -6682,7 +6709,7 @@ function H.browser_draw()
             local card = { kind = 'file', item = target }
             button(ax, y + 92, 82, 'Download', { act = 'download', card = card })
             button(ax + 88, y + 92, 78, 'Copy link', { act = 'copy', card = card })
-            if poster then button(textx + 100, y + 58, 70, 'Play', { act = 'browse-play', item = target }) end
+            if poster then button(textx + 100, y + 58, 70, 'Play', { act = 'browse-play', item = target, index=i }) end
         end
     end
     if b.page > 1 then button(36, h - 40, 95, '< Prev', { act = 'browse-page', page = b.page - 1 }) end
@@ -6702,11 +6729,145 @@ mp.add_timeout(0.5, function()
         if not data.error and data.groups then H.categories = data if active then render() end end
     end)
 end)
+H.use_mpv = (H.read_json(BOOKMARK_DIR..'/playback-engine.json') or {}).mpv == true
+function H.vlc_enabled()
+    return env_dir('RMM_VLC_HOST') and not H.use_mpv and not H.pixel_test
+end
+function H.vlc_play(it, start, title)
+    local host = env_dir('RMM_VLC_HOST')
+    if not H.vlc_enabled() then return false end
+    if H.vlc_busy then H.flash('A video is already open') return true end
+    local watch = H.watch_map[it.url]
+    local seconds = math.max(0, math.floor(tonumber(start) or (watch and tonumber(watch.pos)) or 0))
+    H.vlc_busy = true
+    H.hb_write(false)
+    if H.save_routes then H.save_routes() end
+    mp.set_property_bool('user-data/rmm/vlc-playing', true)
+    mp.command_native_async({name='subprocess', playback_only=false, capture_stdout=true,
+        args={host,it.url,title or media_display_title(it),tostring(seconds)}}, function(ok, result)
+        H.vlc_busy = false
+        H.hb_write(false)
+        mp.set_property_bool('user-data/rmm/vlc-playing', false)
+        if not ok or not result or result.status ~= 0 then
+            H.flash('VLC could not play this file. Your browsing position was kept.', 5)
+            return
+        end
+        local state = utils.parse_json(result.stdout or '')
+        if state and tonumber(state.duration) and tonumber(state.position) then
+            mp.msg.info(string.format('LibVLC returned at %.2f / %.2f seconds',state.position,state.duration))
+            local previous, pos, dur = H.cur, H.last_pos, H.last_dur
+            H.cur, H.last_pos, H.last_dur = it, state.position, state.duration
+            H.record_progress()
+            H.cur, H.last_pos, H.last_dur = previous, pos, dur
+        end
+        render()
+    end)
+    return true
+end
 dofile(script_dir .. '/player_ui.lua')(H, mp, {
     library=function() return active end,
     back=function() return_to_browse_from_playback() end,
 }, BOOKMARK_DIR)
+-- Save navigation, not the catalog. Folder contents are fetched afresh; a URL
+-- identifies the selected item even when entries have been added or removed.
+function H.saved_selection(frame, list)
+    local index = math.min(math.max(1, frame.selected or 1), math.max(1, #list))
+    for i, item in ipairs(list) do if frame.anchor and item.url == frame.anchor then index = i break end end
+    return index, math.max(0, math.min(frame.scroll or 0, #list))
+end
+function H.route_record(s)
+    local chosen = s.items and s.items[s.selected or 1]
+    local r = {page=s.page, selected=s.selected, scroll=s.scroll, anchor=chosen and chosen.url,control_focus=s.control_focus}
+    if s.page == 'folder' and s.browser then
+        local b = s.browser
+        r.url,r.group,r.plain,r.sort,r.filter,r.number=b.url,b.group,b.plain,b.sort,b.filter,b.page
+    elseif s.page == 'home' or s.page == 'library' then
+        r.row,r.vscroll,r.featured=s.row,s.vscroll,s.featured
+        r.cols,r.hscroll={},{}
+        for k,v in pairs(s.cols or {}) do r.cols[tostring(k)]=v end
+        for k,v in pairs(s.hscroll or {}) do r.hscroll[tostring(k)]=v end
+        r.lrow,r.lsel,r.lview,r.lfocus,r.lsort,r.lflt=s.lrow,s.lsel,s.lview,s.lfocus,s.lsort,s.lflt
+    elseif s.page == 'search' then
+        r.query,r.caret,r.focused=s.query,s.caret,s.focused
+    elseif s.page == 'detail' then
+        local target=s.popup and H.target(s.popup.card)
+        if not target then return nil end
+        r.anchor=target.url
+    elseif s.page == 'downloads' then r.number=s.action and s.action.page
+    elseif s.page ~= 'bookmarks' and s.page ~= 'settings' then return nil end -- never replay a transient action
+    return r
+end
+function H.save_routes()
+    local frames={}
+    for _,frame in ipairs(H.nav_stack) do
+        local r=H.route_record(frame)
+        if r then frames[#frames+1]=r end
+    end
+    local r=H.route_record(H.nav_snapshot())
+    if r then frames[#frames+1]=r end
+    local file=BOOKMARK_DIR..'/browse-session.json'
+    if #frames==0 or not H.write_json(file..'.new',{version=1,frames=frames}) then return end
+    os.remove(file..'.bak')
+    os.rename(file,file..'.bak')
+    os.rename(file..'.new',file)
+end
+function H.restore_detail(url)
+    local page, browser, query=H.nav_page,H.browser,search_query
+    local deadline=mp.get_time()+5
+    local function find_card()
+        if H.nav_page~=page or H.browser~=browser or search_query~=query then return end
+        local hits=H.browser_active() and H.hits or H.phits
+        for _,h in ipairs(hits or {}) do
+            local row,index=h.r,h.i
+            if h.act=='browse-info' then row,index=-1,h.index end
+            if row and index then
+                local target=H.target(H.card_at(row,index))
+                if target and target.url==url then
+                    H.open_popup({h[1],h[2],h[3],h[4],r=row,i=index},true)
+                    return
+                end
+            end
+        end
+        if mp.get_time()<deadline then mp.add_timeout(0.15,find_card) end
+    end
+    find_card()
+end
+function H.restore_routes()
+    local file=BOOKMARK_DIR..'/browse-session.json'
+    local session=H.read_json(file) or H.read_json(file..'.bak')
+    if type(session)~='table' or session.version~=1 or type(session.frames)~='table' then return end
+    for i,r in ipairs(session.frames) do
+        if r.page=='folder' and (not r.url or is_server_host(r.url:match('^http://([^/:]+)/'))) then
+            H.browser_open(r.url,r.group,r.plain,r)
+        elseif r.page=='home' or r.page=='library' then
+            if r.page=='library' then H.nav_section('library') end
+            H.row,H.vscroll,H.feat_idx=r.row or 0,r.vscroll or 0,r.featured or 1
+            -- JSON object keys are strings; layout indexes rows by number.
+            H.cols,H.hscroll={},{}
+            for k,v in pairs(r.cols or {}) do if tonumber(k) then H.cols[tonumber(k)]=v end end
+            for k,v in pairs(r.hscroll or {}) do if tonumber(k) then H.hscroll[tonumber(k)]=v end end
+            H.lrow0,H.lsel,H.lview,H.lfocus,H.lsort,H.lflt=r.lrow or 0,r.lsel or 1,r.lview or 'home',r.lfocus or 'grid',r.lsort or 'recent',r.lflt or {}
+        elseif r.page=='bookmarks' then
+            open_bookmarks()
+            selected,scroll_offset=H.saved_selection(r,items)
+        elseif r.page=='search' then
+            H.start_search(r.query or '')
+            caret_pos=math.min(r.caret or #search_query,#search_query)
+            search_focused=r.focused
+            H.restore_search=r
+        elseif r.page=='detail' and i==#session.frames then H.restore_detail(r.anchor)
+        elseif r.page=='downloads' then H.action_open('downloads') H.action.page=r.number
+        elseif r.page=='settings' then H.open_settings() end
+        H.control_focus = r.control_focus
+    end
+    render()
+end
 H.go_home()
+if env_dir('DFX_PACKAGED') or env_dir('RMM_VLC_HOST') then
+    local ok,err=pcall(H.restore_routes)
+    if not ok then mp.msg.warn('Cannot restore library session: '..tostring(err)) H.go_home() end
+    mp.register_event('shutdown',H.save_routes)
+end
 mp.add_timeout(0.15, sync_uosc)
 
 -- Playback progress for Continue Watching (own history.json)

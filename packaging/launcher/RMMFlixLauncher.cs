@@ -1408,6 +1408,9 @@ namespace RMMFlix
             SetEnv("DFX_DATA_DIR", Paths.Data);
             SetEnv("DFX_CACHE_DIR", Paths.Cache);
             SetEnv("DFX_PACKAGED", "1");
+            string vlcRoot = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string vlcHost = Path.Combine(dfDir, "RmmPlayback.exe");
+            SetEnv("RMM_VLC_HOST", File.Exists(vlcHost) && File.Exists(Path.Combine(vlcRoot, "VideoLAN", "VLC", "libvlc.dll")) ? vlcHost : null);
             SetEnv("DFX_NODE", nodeExe);
             SetEnv("DFX_MPV_COM", mpvCom);
             SetEnv("DFX_LAUNCHER", Application.ExecutablePath);   // the player's Settings button reopens this launcher with --setup
