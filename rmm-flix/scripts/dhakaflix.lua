@@ -3091,10 +3091,16 @@ function H.mouse(pos)
     if pos.hover and pos.x then
         local hh = H.hit_card(pos.x, pos.y)
         hk = hh and (hh.r .. ':' .. hh.i) or nil
+        if H.browser_active() then
+            for _, hit in ipairs(H.hits or {}) do
+                if hit.hover_card and H.in_rect(pos.x,pos.y,hit) then hk='-1:'..hit.index break end
+            end
+        end
         if H.prect and H.in_rect(pos.x, pos.y, H.prect) then hk = nil end
     end
     if hk ~= H.hover_draw then
         H.hover_draw = hk
+        H.browser_hover = H.browser_active() and tonumber((hk or ''):match('^%-1:(%d+)$')) or nil
         if active and (view_mode == 'home' or (view_mode == 'browse' and grid_mode)) then render() end
     end
     -- Home hover reveals the action strip; details open on a click or [i].
@@ -3547,9 +3553,11 @@ function H.action_draw()
     if not H.action then H.action_ov:remove() return end
     local a, w, h = H.action, get_osd_size()
     local sw, sh = w, h
-    local pw = math.min(680, sw - 40)
-    local x, y = math.floor((sw - pw) / 2), math.floor((sh - 460) / 2)
-    local o = { ass_rect(0, 84, sw, sh, '&H000000&', '&H60&'), H.rrect(x, y, x + pw, y + 460, 14, '&H1B1B1B&', '00') }
+    local download_page = a.kind == 'downloads'
+    local pw = download_page and (sw - 72) or math.min(680, sw - 40)
+    local panel_h = download_page and math.max(460, sh - 54) or 460
+    local x, y = download_page and 36 or math.floor((sw - pw) / 2), download_page and 50 or math.floor((sh - 460) / 2)
+    local o = { ass_rect(0, download_page and 46 or 84, sw, sh, '&H171317&', '&H00&'), H.rrect(x, y, x + pw, y + panel_h, download_page and 0 or 14, '&H1B1B1B&', '00') }
     H.action_hits = {}
     o[#o + 1] = H.txt(x + 24, y + 23, 24, '&HFFFFFF&', H.nav_names[a.kind] or 'Download', true)
     H.action_button(o, x + pw - 62, y + 20, 38, 'X', 'close')
@@ -3570,8 +3578,10 @@ function H.action_draw()
     elseif a.kind == 'downloads' then
         local jobs = H.download_jobs()
         if #jobs == 0 then o[#o + 1] = H.txt(x + 24, y + 88, 16, '&HAAAAAA&', 'No downloads yet') end
-        for i = 1 + ((a.page or 0) * 5), math.min(#jobs, 5 + ((a.page or 0) * 5)) do
-            local j, yy = jobs[i], y + 74 + ((i - 1) % 5) * 72
+        local visible_rows = math.max(1, math.floor((panel_h - 120) / 72))
+        H.download_visible_rows = visible_rows
+        for i = 1 + ((a.page or 0) * visible_rows), math.min(#jobs, visible_rows + ((a.page or 0) * visible_rows)) do
+            local j, yy = jobs[i], y + 74 + ((i - 1) % visible_rows) * 72
             local pct = j.size and j.size > 0 and math.floor(100 * (j.bytes or 0) / j.size) or 0
             o[#o + 1] = H.txt(x + 24, yy, 15, '&HFFFFFF&', ass_escape(truncate(j.name or 'Video', 48)), true)
             o[#o + 1] = H.txt(x + 24, yy + 23, 12, '&HAAAAAA&', ass_escape((j.status or 'queued') .. '  ' .. pct .. '%  ' .. math.floor((j.speed or 0) / 1024) .. ' KB/s' .. (j.eta and ('  ETA ' .. j.eta .. 's') or '')))
@@ -3583,14 +3593,14 @@ function H.action_draw()
             if j.status == 'completed' and MEDIA_EXTS[get_ext(j.name or '')] then H.action_button(o, x + pw - 143, yy + 40, 116, 'Play', 'play:' .. j.id)
             elseif j.status ~= 'completed' and j.status ~= 'cancelled' then H.action_button(o, x + pw - 143, yy + 40, 116, 'Cancel', 'cancel:' .. j.id) end
         end
-        if #jobs > 5 then
-            H.action_button(o, x + 24, y + 425, 64, '<', 'prev')
-            o[#o + 1] = H.txt(x + 100, y + 433, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#jobs / 5)))
-            H.action_button(o, x + 155, y + 425, 64, '>', 'next')
+        if #jobs > visible_rows then
+            H.action_button(o, x + 24, y + panel_h - 48, 64, '<', 'prev')
+            o[#o + 1] = H.txt(x + 100, y + panel_h - 40, 13, '&HAAAAAA&', string.format('%d / %d', (a.page or 0) + 1, math.ceil(#jobs / visible_rows)))
+            H.action_button(o, x + 155, y + panel_h - 48, 64, '>', 'next')
         end
     else
         local files = a.files or {}
-        local per_page = a.kind == 'copy' and 3 or 5
+        local per_page = a.kind == 'copy' and 3 or (a.kind == 'downloads' and (H.download_visible_rows or 5) or 5)
         o[#o + 1] = H.txt(x + 24, y + 65, 13, '&HAAAAAA&', a.loading and 'Reading folder files...' or 'Select a direct file link')
         if not a.loading and #files == 0 then o[#o + 1] = H.txt(x + 24, y + 100, 15, '&HAAAAAA&', 'No video or subtitle files found in this folder') end
         for i = 1 + ((a.page or 0) * per_page), math.min(#files, per_page + ((a.page or 0) * per_page)) do
@@ -3751,7 +3761,6 @@ function H.action_command(command)
         end
         local executable = player=='vlc' and env_dir('RMM_VLC_EXE') or player=='potplayer' and env_dir('RMM_POTPLAYER_EXE')
         if not executable then H.flash(player=='vlc' and 'VLC is not installed' or 'PotPlayer is not installed') H.action_close() return end
-        if H.save_routes then H.save_routes() end
         local url=target.url
         H.action_close()
         mp.command_native_async({name='subprocess',playback_only=false,detach=true,args={executable,url}},function(ok,result)
@@ -3760,7 +3769,7 @@ function H.action_command(command)
         return
     end
     if command == 'switch-engine' then
-        local modes={'auto','vlc','potplayer','mpv'}
+    local modes={'auto','vlc','potplayer','mpv'}
         for i,mode in ipairs(modes) do if mode==H.external_player then H.external_player=modes[i%#modes+1] break end end
         H.write_json(BOOKMARK_DIR..'/playback-engine.json',{player=H.external_player})
         H.action_draw()
@@ -3784,7 +3793,7 @@ function H.action_command(command)
     end
     if command == 'prev' or command == 'next' then
         local total = a.kind == 'downloads' and #H.download_jobs() or #(a.files or {})
-        local per_page = a.kind == 'copy' and 3 or 5
+        local per_page = a.kind == 'copy' and 3 or (a.kind == 'downloads' and (H.download_visible_rows or 5) or 5)
         a.page = math.max(0, math.min(math.ceil(total / per_page) - 1, (a.page or 0) + (command == 'next' and 1 or -1)))
         H.action_draw()
         return
@@ -3847,7 +3856,16 @@ function H.copy_link(c)
     local target = H.video_target(c)
     if target and H.action and H.action ~= previous and H.action.kind == 'copy' then H.copy_to_clipboard(H.direct_url(target.url)) end
 end
-function H.download(c) H.action_open('download', c) end
+function H.download(c)
+    local target = H.video_target(c)
+    if target and target.isMedia and not target.isDir then
+        H.send_download_command({ action='enqueue', url=target.url, name=target.title or H.card_title(c) or 'Video', folder=H.download_folder }, function(data)
+            if not data.error then H.flash('Download started: '..(data.job and data.job.name or target.title or 'Video'), 3) end
+        end)
+        return
+    end
+    H.action_open('download', c)
+end
 function H.download_toast(message)
     if H.debug_opts and H.debug_opts.debug then pcall(mp.set_property, 'user-data/rmm/download-toast', message) end
     local w, h = get_osd_size()
@@ -4012,7 +4030,8 @@ end
 function H.act(h)
     local a = h.act
     H.debug_hit(a)
-    if a == 'browse-group' then H.browser_open(nil, h.group)
+    if a == 'browse-hover' then return
+    elseif a == 'browse-group' then H.browser_open(nil, h.group)
     elseif a == 'browse-open' then
         if h.index then selected = h.index end
         H.browser_open(h.url, nil, h.plain)
@@ -4101,7 +4120,7 @@ function H.click(x, y)
     -- Buttons are drawn over cards; a card must not steal their clicks.
     for k = #H.hits, 1, -1 do
         local b = H.hits[k]
-        if not b.pop and H.in_rect(x, y, b) then
+        if not b.pop and not b.hover_card and H.in_rect(x, y, b) then
             if H.popup then H.kill_popup() render() end
             return H.act(b)
         end
@@ -4835,8 +4854,14 @@ function H.bind()
     B('DOWN', 'df-down', function() if not H.control_key('down') then H.move(1, 0) end end, true)
     B('LEFT', 'df-left', function() if not H.control_key('left') then H.move(0, -1) end end, true)
     B('RIGHT', 'df-right', function() if not H.control_key('right') then H.move(0, 1) end end, true)
-    B('WHEEL_UP', 'df-wheel-up', function() if not H.action then H.move(-1, 0) end end)
-    B('WHEEL_DOWN', 'df-wheel-down', function() if not H.action then H.move(1, 0) end end)
+    B('WHEEL_UP', 'df-wheel-up', function()
+        if H.action then return end
+        if H.browser_active() then H.browser_scroll(-1) else H.move(-1, 0) end
+    end)
+    B('WHEEL_DOWN', 'df-wheel-down', function()
+        if H.action then return end
+        if H.browser_active() then H.browser_scroll(1) else H.move(1, 0) end
+    end)
     B('ENTER', 'df-enter', function()
         if H.control_key('enter') then return end
         if H.net_panel then return H.retry() end
@@ -5291,7 +5316,7 @@ function H.run_selftest(mode, width, height)
         H.action_open = function(kind) record('open:' .. kind) end
         H.copy_to_clipboard = function(value) record(value:find('\r\n', 1, true) and 'copy-all' or 'copy-one') end
         H.send_download_command = function(cmd, callback)
-            if cmd.action == 'enqueue' then enqueued = cmd else record(cmd.action == 'open' and 'open-folder' or cmd.action) end
+            if cmd.action == 'enqueue' then enqueued = cmd record('download-start') else record(cmd.action == 'open' and 'open-folder' or cmd.action) end
             if callback then callback({ ok = true }) end
             return true
         end
@@ -5375,6 +5400,7 @@ function H.run_selftest(mode, width, height)
                 check = type(check) == 'string' and effect_is(check) or check, kind = kind or 'act', region = region }
         end
         local function play_one() return effect == 'play:' .. files[1].url, 'wrong title dispatched' end
+        local function download_one() return enqueued and enqueued.url == files[1].url and effect == 'download-start', 'wrong direct download URL dispatched' end
         local function row_id(id) return function() return equal(H.rows[H.row] and H.rows[H.row].id, id) end end
         add('home', 'nav.home', 'home', 'home')
         add('home', 'nav.movies', 'movies', row_id('recent_movies'))
@@ -5385,13 +5411,13 @@ function H.run_selftest(mode, width, height)
         add('home', 'hero.play', 'play', play_one)
         add('home', 'hero.info', 'details', function() return equal(H.popup and H.popup.key, '0:1') end)
         add('home', 'hero.my-list', 'bookmark', 'my-list-toggle')
-        add('home', 'hero.download', 'download', 'open:download')
+        add('home', 'hero.download', 'download', download_one)
         add('home', 'hero.copy-link', 'copy', 'open:copy')
         add('home', 'hero.previous', 'feat_prev', function() return equal(H.feat_idx, 5) end)
         add('home', 'hero.next', 'feat_next', function() return equal(H.feat_idx, 2) end)
         add('row', 'card.play', 'play', play_one, 'icon')
         add('row', 'card.my-list', 'bookmark', 'my-list-toggle', 'icon')
-        add('row', 'card.download', 'download', 'open:download', 'icon')
+        add('row', 'card.download', 'download', download_one, 'icon')
         add('row', 'card.copy-link', 'copy', 'open:copy', 'icon')
         add('row-hover', 'card.hover-to-copy', 'copy', 'open:copy', 'icon')
         add('row', 'card.open', 'card', function() return equal(H.popup and H.popup.key, '1:1') end, 'card')
@@ -5399,7 +5425,7 @@ function H.run_selftest(mode, width, height)
         add('row', 'row.next', 'right', function() return equal(H.hscroll[1], H.L.ncols) end)
         add('detail', 'detail.play', 'pplay', play_one)
         add('detail', 'detail.my-list', 'pbook', 'my-list-toggle')
-        add('detail', 'detail.download', 'pdownload', 'open:download')
+        add('detail', 'detail.download', 'pdownload', download_one)
         add('detail', 'detail.copy-link', 'pcopy', 'open:copy')
         add('detail', 'detail.quality', 'pq', function() return equal(H.qpick['test-1'], '720p') end)
         cases[#cases].handler_only = { act = 'pq', q = '720p' }
@@ -5426,7 +5452,7 @@ function H.run_selftest(mode, width, height)
             { gx, gy + 30, gx2, iy - 2 })
         add('search', 'search.result-bookmark', 'browse-card-bookmark', 'bookmark', 'result',
             { gx2 - 30, gy, gx2, gy + 26 })
-        add('search', 'search.result-download', 'browse-card-download', 'open:download', 'result',
+        add('search', 'search.result-download', 'browse-card-download', download_one, 'result',
             { gx2 - 50, iy, gx2 - 27, iy + 22 })
         add('search', 'search.result-copy', 'browse-card-copy', 'open:copy', 'result',
             { gx2 - 27, iy, gx2, iy + 22 })
@@ -6694,7 +6720,13 @@ function H.browser_fetch()
         if b.serial ~= serial then return end
         b.loading, b.error = false, data.error
         if not data.error then
-            if b.url or data.entries then b.data = data
+            if b.url and b.append and b.data then
+                local entries = H.nav_copy(b.data.entries or {})
+                for _, entry in ipairs(data.entries or {}) do entries[#entries + 1] = entry end
+                b.data = data
+                b.data.entries = entries
+                b.append = false
+            elseif b.url or data.entries then b.data = data
             else
                 H.categories = data
                 local entries = {}
@@ -6714,7 +6746,7 @@ function H.browser_fetch()
         end
         if H.browser == b and H.browser_active() then
             items = b.data and b.data.entries or {}
-            selected, scroll_offset = 1, 0
+            if not b.url then selected, scroll_offset = 1, 0 end
             if b.restore and b.data then
                 selected, scroll_offset = H.saved_selection(b.restore, items)
                 b.restore = nil
@@ -6733,6 +6765,19 @@ function H.browser_type(ch)
     if H.filter_timer then H.filter_timer:kill() end
     H.filter_timer = mp.add_timeout(0.25, function() if H.browser == b and H.browser_active() then H.browser_fetch() end end)
     render()
+end
+function H.browser_scroll(delta)
+    local b=H.browser
+    if not b or not b.url or not b.data then return false end
+    local rows=math.max(1,math.floor((get_osd_size()-260)/136))
+    local max_row=math.max(0,math.ceil(#(b.data.entries or {})/2)-rows)
+    b.scroll=math.max(0,math.min(max_row,b.scroll or 0)+delta)
+    local loaded=#(b.data.entries or {})
+    if (b.scroll+rows+2)*2 >= loaded and b.page < (b.data.pages or 1) and not b.loading then
+        b.page=b.page+1 b.append=true H.browser_fetch()
+    end
+    render()
+    return true
 end
 function H.browser_draw()
     local b = H.browser
@@ -6779,8 +6824,13 @@ function H.browser_draw()
         end
     else
         for i, entry in ipairs(data.entries) do
-            local x, y = 36 + (i - 1) % cols * (cw + gap), 230 + math.floor((i - 1) / cols) * 136
-            if y + 128 > h - 48 then break end
+            local x, y = 36 + (i - 1) % cols * (cw + gap), 230 + (math.floor((i - 1) / cols) - (b.scroll or 0)) * 136
+            if y + 124 < 230 then
+                -- Virtualized entries above the viewport stay in the model, not in this frame.
+            elseif y + 124 > h - 48 then break
+            else
+            H.hits[#H.hits+1]={x,y,x+cw,y+124,act='browse-hover',hover_card=true,index=i}
+            local hovered=H.browser_hover==i or H.pixel_test or (H.debug_opts and H.debug_opts.debug)
             o[#o + 1] = H.rrect(x, y, x + cw, y + 124, 8, '&H2D232A&', '00')
             if entry.isDir then H.hits[#H.hits + 1] = { x, y, x + cw, y + 124, act = 'browse-open', url = entry.url, plain = entry.plain, index=i } end
             local poster = entry.presentation == 'poster' and not entry.plain
@@ -6799,12 +6849,12 @@ function H.browser_draw()
                 end
             end
             local ax = textx
-            if not entry.plain and (poster or entry.isMedia) then
+            if hovered and not entry.plain and (poster or entry.isMedia) then
                 local secondary = textx + (poster and 80 or 0)
                 button(secondary, y + 58, 60, 'Info', { act = 'browse-info', index = i })
                 button(secondary + 68, y + 58, 86, 'My List', { act = 'bookmark', card = H.browser_card(entry) })
             end
-            if not entry.isDir or poster then
+            if hovered and (not entry.isDir or poster) then
                 local target = poster and { title = entry.title, url = entry.playUrl, isMedia = true, folder = entry.url, server = entry.server } or entry
                 if entry.plain then target.isFile = true end
                 local card = { kind = 'file', item = target }
@@ -6815,11 +6865,10 @@ function H.browser_draw()
                 button(ax, y + 92, 106, 'Download', { act = 'download', card = card })
                 button(ax + 114, y + 92, 98, 'Copy link', { act = 'copy', card = card })
             end
+            end
         end
     end
-    if b.page > 1 then button(36, h - 40, 95, '< Prev', { act = 'browse-page', page = b.page - 1 }) end
-    if b.page < data.pages then button(142, h - 40, 95, 'Next >', { act = 'browse-page', page = b.page + 1 }) end
-    o[#o + 1] = H.txt(255, h - 34, 16, '&HFFFFFF&', string.format('Page %d / %d', b.page, data.pages), true)
+    if b.url then o[#o+1]=H.txt(36,h-34,14,'&HB3B3B3&','Scroll to browse the folder',false) end
     H.prect = pr
     if H.popup and pr then H.draw_popup(H.L, pr, o, used, want) end
     H.finish(o, used, want)
@@ -6946,11 +6995,7 @@ function H.restore_routes()
     render()
 end
 H.go_home()
-if env_dir('DFX_PACKAGED') then
-    local ok,err=pcall(H.restore_routes)
-    if not ok then mp.msg.warn('Cannot restore library session: '..tostring(err)) H.go_home() end
-    mp.register_event('shutdown',H.save_routes)
-end
+-- Browsing state is intentionally session-only; startup always opens Home.
 mp.add_timeout(0.15, sync_uosc)
 
 -- Playback progress for Continue Watching (own history.json)

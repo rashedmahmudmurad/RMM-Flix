@@ -175,9 +175,12 @@ export class GatewayBrowser {
     if (!(categories && sort === 'newest' && categories.source !== 'gateway')) all = [...all].sort((a, b) =>
       (sort === 'year' ? (Number(b.isDir) - Number(a.isDir)) || b.year - a.year : sort === 'newest' ? (Number(b.isDir) - Number(a.isDir)) || b.modified - a.modified : 0) ||
       a.title.localeCompare(b.title, undefined, { numeric: true }));
-    limit = Math.max(1, Math.min(48, Math.floor(Number(limit)) || 24));
-    const pages = Math.max(1, Math.ceil(all.length / limit)); page = Math.max(1, Math.min(pages, Math.floor(Number(page)) || 1));
-    const entries = all.slice((page - 1) * limit, page * limit).map(x => ({ ...x, plain: plain || x.plain === true,
+    // Folder pages are one continuous list; category landing pages retain
+    // bounded pagination when there are many top-level groups.
+    limit = Math.max(1, Math.min(url ? 2000 : 48, Math.floor(Number(limit)) || 24));
+    const pages = url ? 1 : Math.max(1, Math.ceil(all.length / limit));
+    page = url ? 1 : Math.max(1, Math.min(pages, Math.floor(Number(page)) || 1));
+    const entries = (url ? all : all.slice((page - 1) * limit, page * limit)).map(x => ({ ...x, plain: plain || x.plain === true,
       isFile: !x.isDir && !x.isMedia && !x.isSub, presentation: x.isDir ? 'folder' : 'file' }));
     // Inspect only this page, at most four requests at once, never recursively crawl a whole library.
     let next = 0;
