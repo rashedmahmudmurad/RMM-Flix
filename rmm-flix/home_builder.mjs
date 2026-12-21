@@ -26,7 +26,7 @@ const ONCE = process.argv.includes('--once');
 // The homepage is stamped with the gateway it was built for; the player ignores one built for another gateway.
 const GATEWAY_URL = loadConfig().gatewayUrl;
 const ROW_LIMIT = 30;
-const PASS_INTERVAL = Number(process.env.DFX_HOME_INTERVAL_MS) || 20 * 60 * 1000;
+const PASS_INTERVAL = Number(process.env.DFX_HOME_INTERVAL_MS) || 5 * 60 * 1000;
 const RETRY_INTERVAL = 2 * 60 * 1000;
 // While the index is still being built, its status is checked this often so the homepage is rebuilt as soon as indexing
 // ends (DFX_HOME_POLL_MS: tests only).

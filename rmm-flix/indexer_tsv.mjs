@@ -6,7 +6,7 @@
 // A refresh merges into the existing index: new URLs are added, title/quality of known URLs are updated and
 // entries that were not seen are kept, so a failed folder or a server that is down never removes anything.
 // Commit: temp file -> verify -> backup -> atomic rename (retried on a lock, never written in place) -> metadata.
-// Schedule: 6 hours after the last successful refresh; paused while a video plays (playback_state.json written
+// Schedule: 12 hours after the last successful refresh; paused while a video plays (playback_state.json written
 // by dhakaflix.lua); exits when the player closes. A second start asks the running indexer to refresh now.
 // Test hooks (environment): DFX_INDEX_INTERVAL_MS, DFX_INDEX_RETRY_MS, DFX_INDEX_SNAPSHOT_MS,
 // DFX_INDEX_CONCURRENCY, DFX_INDEX_RENAME_TIMEOUT_MS, DFX_INDEX_STANDALONE=1 (ignore the player's lifetime),
@@ -31,7 +31,7 @@ const ARGS = process.argv.slice(2);
 const ONCE = ARGS.includes("--once");
 const FORCE = ARGS.includes("--force");
 const envNum = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
-const INTERVAL_MS = envNum("DFX_INDEX_INTERVAL_MS", 6 * 3600 * 1000);
+const INTERVAL_MS = envNum("DFX_INDEX_INTERVAL_MS", 12 * 60 * 60 * 1000);
 const RETRY_MS = envNum("DFX_INDEX_RETRY_MS", 30 * 60 * 1000);
 const SNAPSHOT_MS = envNum("DFX_INDEX_SNAPSHOT_MS", 30000);
 const RENAME_TIMEOUT_MS = envNum("DFX_INDEX_RENAME_TIMEOUT_MS", 60000);
