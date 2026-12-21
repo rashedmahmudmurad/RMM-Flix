@@ -31,7 +31,7 @@ async function listenFetchable(server) {
   }
 }
 // A valid, silent eight-second WAV served under a video filename: tests actual local playback without codec downloads.
-const wave = Buffer.alloc(44 + 128000);
+const wave = Buffer.alloc(44 + 512 * 1024);
 wave.write('RIFF'); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8);
 wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
 wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(16000, 28); wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34);
@@ -116,10 +116,17 @@ at(11.9, function() dlcheck('download-file-chooser', function(s) return s.kind =
 at(12.2, function() dlcheck('download-checkboxes', function(s) return s.checked == 2 end) click(900,580) end)
 at(12.9, function() dlcheck('downloads-queued-from-ui', function(s) return s.kind == 'downloads' and s.jobs == 2 end) end)
 at(13.1, function() click(920,373) end)
+at(13.35, function() click(600,320) end)
 local position = 0
 at(13.6, function() dlcheck('downloaded-file-playback', function() position = mp.get_property_number('time-pos',0) return position > 0 end) end)
 at(13.8, function() mp.commandv('keypress','Ctrl+j') end)
 at(14.3, function() dlcheck('downloads-Ctrl-J-during-playback', function(s) return s.kind == 'downloads' and mp.get_property_number('time-pos',0) > position end) end)
+at(14.45, function() click(900,252) end)
+at(15.0, function() dlcheck('download-pause-button', function(s) return s.job_state and s.job_state['During playback.mp4']=='paused' end) end)
+at(15.1, function() click(900,252) end)
+at(15.7, function() dlcheck('download-resume-button', function(s) return s.job_state and (s.job_state['During playback.mp4']=='queued' or s.job_state['During playback.mp4']=='checking' or s.job_state['During playback.mp4']=='downloading' or s.job_state['During playback.mp4']=='completed') end) end)
+at(15.8, function() click(900,286) end)
+at(16.4, function() dlcheck('download-cancel-button', function(s) return s.job_state and s.job_state['During playback.mp4']=='cancelled' end) end)
 at(16.9, function() dlcheck('playback-continued-with-download', function(s) return s.jobs == 3 and mp.get_property_number('time-pos',0) > 3 end) end)
 at(17.2, function() mp.commandv('quit') end)
 ` : clipboardSmoke ? `
@@ -207,7 +214,7 @@ try {
   console.log(text.split(/\r?\n/).filter(line => /\[probe\].*(?:PASS|FAIL)|summary|FAIL .*\[/.test(line)).join('\n'));
   const failures = text.split(/\r?\n/).filter(line => /FAIL |rmm-selftest aborted|Lua error|stack traceback|action=.* err:/.test(line));
   assert.deepEqual(failures, [], 'Player failures');
-  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 16 : clipboardSmoke ? 14 : cardSmoke ? 12 : 10);
+  assert.equal((text.match(/\[probe\] PASS /g) || []).length, downloadSmoke ? 19 : clipboardSmoke ? 14 : cardSmoke ? 12 : 10);
   if (cardSmoke) console.log('Folder screenshot:',path.join(temp,'folder.png'));
   assert.equal((text.match(/summary pass=203 fail=0/g) || []).length, 2);
   if (downloadSmoke) {
@@ -215,10 +222,15 @@ try {
     const state = await (await fetch(`http://127.0.0.1:${port}/download/list`)).json();
     assert.equal(state.jobs.length, 3);
     for (const job of state.jobs) {
-      assert.equal(job.status, 'completed', job.error);
-      assert.deepEqual(fs.readFileSync(job.destination), job.name.endsWith('.srt') ? subtitle : wave);
+      if (job.name === 'During playback.mp4') {
+        assert.equal(job.status, 'cancelled', job.error);
+        assert.equal(fs.existsSync(job.destination + '.part'), false);
+      } else {
+        assert.equal(job.status, 'completed', job.error);
+        assert.deepEqual(fs.readFileSync(job.destination), job.name.endsWith('.srt') ? subtitle : wave);
+      }
     }
-    console.log('Download UI + checkboxes + exact files + local playback + concurrent transfer: PASS');
+    console.log('Download UI: chooser/start/pause/resume/cancel/open/play and concurrent playback: PASS');
   }
   console.log('Windows mpv + real worker browser smoke: PASS (not physical mouse or visual verification)');
 } finally {

@@ -663,7 +663,7 @@ async function refresh(meta) {
 }
 
 // ---- schedule ------------------------------------------------------------------------------------------
-// Due 6 hours (INTERVAL_MS) after the last successful refresh; after a failure (gateway down, commit failed)
+// Due after INTERVAL_MS after the last successful refresh; after a failure (gateway down, commit failed)
 // retried RETRY_MS after that failure. A restart within the interval does not scan.
 function dueAt(meta) {
   if (!meta) return 0;
