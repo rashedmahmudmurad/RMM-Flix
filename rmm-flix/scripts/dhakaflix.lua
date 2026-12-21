@@ -3140,7 +3140,7 @@ H.nav_names = { home = 'Home', movies = 'Movies', tv = 'TV Series', search = 'Se
     continue = 'Continue Watching', library = 'Library' }
 H.nav_ov = mp.create_osd_overlay('ass-events')
 H.nav_ov.z = 90
-H.nav_tabs = { 'home', 'movies', 'tv', 'folder', 'search', 'bookmarks', 'downloads', 'settings' }
+H.nav_tabs = { 'home', 'movies', 'tv', 'search', 'bookmarks', 'downloads', 'settings' }
 function H.legacy_toolbar_visible(w) return w >= 830 end
 
 function H.nav_label(page, url, popup, browser)
@@ -3156,12 +3156,8 @@ function H.nav_label(page, url, popup, browser)
 end
 
 function H.nav_crumbs()
-    local labels = { 'Home' }
-    for _, frame in ipairs(H.nav_stack) do
-        if frame.page ~= 'home' then labels[#labels + 1] = H.nav_label(frame.page, frame.url, frame.popup, frame.browser) end
-    end
-    if H.nav_page ~= 'home' then labels[#labels + 1] = H.nav_label(H.nav_page, current_url, H.popup, H.browser) end
-    return table.concat(labels, ' > ')
+    if H.nav_page == 'home' then return 'Home' end
+    return 'Home > ' .. H.nav_label(H.nav_page, current_url, H.popup, H.browser)
 end
 
 function H.nav_draw()
@@ -3199,7 +3195,7 @@ function H.nav_draw()
         end
         o[#o + 1] = H.txt(x + math.floor(width / 2), 14, compact and 11 or 15,
             current and '&HFFFFFF&' or '&HD0C8CE&', label, current, nil, 8)
-        H.nav_hits[#H.nav_hits + 1] = { x, 4, x + width, 45, act = page == 'folder' and 'gateway' or page }
+        H.nav_hits[#H.nav_hits + 1] = { x, 4, x + width, 45, act = page }
         x = x + width
     end
     if selected_page ~= 'home' then
@@ -3275,8 +3271,7 @@ function H.nav_back()
     selected, scroll_offset, search_query, caret_pos = prev.selected, prev.scroll, prev.query, prev.caret
     select_all, search_focused, grid_mode, status_msg = prev.select_all, prev.focused, prev.grid, prev.status
     confirm_clear_all, searching = prev.confirm, false
-    H.popup, H.action = prev.popup, prev.action
-    H.browser = prev.browser
+    H.popup, H.action, H.browser = prev.popup, prev.action, prev.browser
     if H.popup then H.popup.fade, H.popup.closing = 3, false end
     H.row, H.vscroll, H.feat_idx, H.cols, H.hscroll = prev.row, prev.vscroll, prev.featured, prev.cols, prev.hscroll
     H.lview, H.lrow0, H.lsel, H.lfocus = prev.lview, prev.lrow, prev.lsel, prev.lfocus
@@ -3553,11 +3548,11 @@ function H.action_draw()
     if not H.action then H.action_ov:remove() return end
     local a, w, h = H.action, get_osd_size()
     local sw, sh = w, h
-    local download_page = a.kind == 'downloads'
-    local pw = download_page and (sw - 72) or math.min(680, sw - 40)
-    local panel_h = download_page and math.max(460, sh - 54) or 460
-    local x, y = download_page and 36 or math.floor((sw - pw) / 2), download_page and 50 or math.floor((sh - 460) / 2)
-    local o = { ass_rect(0, download_page and 46 or 84, sw, sh, '&H171317&', '&H00&'), H.rrect(x, y, x + pw, y + panel_h, download_page and 0 or 14, '&H1B1B1B&', '00') }
+    local section_page = a.kind == 'downloads' or a.kind == 'settings'
+    local pw = section_page and (sw - 72) or math.min(680, sw - 40)
+    local panel_h = section_page and math.max(460, sh - 54) or 460
+    local x, y = section_page and 36 or math.floor((sw - pw) / 2), section_page and 50 or math.floor((sh - 460) / 2)
+    local o = { ass_rect(0, section_page and 46 or 84, sw, sh, '&H171317&', '&H00&'), H.rrect(x, y, x + pw, y + panel_h, section_page and 0 or 14, '&H1B1B1B&', '00') }
     H.action_hits = {}
     o[#o + 1] = H.txt(x + 24, y + 23, 24, '&HFFFFFF&', H.nav_names[a.kind] or 'Download', true)
     H.action_button(o, x + pw - 62, y + 20, 38, 'X', 'close')
@@ -4035,8 +4030,13 @@ function H.act(h)
     elseif a == 'browse-open' then
         if h.index then selected = h.index end
         H.browser_open(h.url, nil, h.plain)
-    elseif a == 'browse-sort' then H.browser.sort = h.sort H.browser.page = 1 H.browser_fetch()
-    elseif a == 'browse-page' then H.browser.page = h.page H.browser_fetch()
+    elseif a == 'browse-sort' then H.browser.sort = h.sort H.browser.page = 1 H.browser.append = false H.browser.scroll = 0 H.browser_fetch()
+    elseif a == 'browse-page' then H.browser.page = h.page H.browser.append = false H.browser_fetch()
+    elseif a == 'browse-more' then
+        local browser=H.browser
+        if browser and not browser.loading and browser.page < (browser.data and browser.data.pages or 1) then
+            browser.page=browser.page+1 browser.append=true H.browser_fetch()
+        end
     elseif a == 'browse-filter' then H.browser.filtering = not H.browser.filtering H.clear_control_focus() render()
     elseif a == 'browse-filter-clear' then H.browser.filter = '' H.browser.page = 1 H.browser_fetch()
     elseif a == 'browse-play' then
@@ -5583,9 +5583,9 @@ function H.run_selftest(mode, width, height)
                 local year = english .. '(2026)/'
                 assert(load_folder(english) and load_folder(year))
                 items, selected, scroll_offset, grid_mode = files, 21, 15, false
-                assert(H.nav_crumbs() == 'Home > Movies > English Movies > (2026)', H.nav_crumbs())
+                assert(H.nav_crumbs() == 'Home > (2026)', H.nav_crumbs())
                 H.start_search('')
-                assert(H.nav_crumbs() == 'Home > Movies > English Movies > (2026) > Search')
+                assert(H.nav_crumbs() == 'Home > Search')
                 do_search('')
                 assert(H.nav_page == 'search', 'clearing Search popped a page')
                 H.back_input()
@@ -5611,7 +5611,7 @@ function H.run_selftest(mode, width, height)
                 local downloads = H.action
                 downloads.page = 2
                 H.open_settings()
-                assert(H.nav_page == 'settings' and H.nav_crumbs():find(' > Downloads > Settings', 1, true))
+                assert(H.nav_page == 'settings' and H.nav_crumbs() == 'Home > Settings')
                 H.back_input()
                 assert(H.nav_page == 'downloads' and H.action == downloads and H.action.page == 2)
                 H.action_close()
@@ -6769,7 +6769,8 @@ end
 function H.browser_scroll(delta)
     local b=H.browser
     if not b or not b.url or not b.data then return false end
-    local rows=math.max(1,math.floor((get_osd_size()-260)/136))
+    local _,height=get_osd_size()
+    local rows=math.max(1,math.floor((height-278)/136))
     local max_row=math.max(0,math.ceil(#(b.data.entries or {})/2)-rows)
     b.scroll=math.max(0,math.min(max_row,b.scroll or 0)+delta)
     local loaded=#(b.data.entries or {})
@@ -6868,7 +6869,13 @@ function H.browser_draw()
             end
         end
     end
-    if b.url then o[#o+1]=H.txt(36,h-34,14,'&HB3B3B3&','Scroll to browse the folder',false) end
+    if b.url then
+        local label = b.loading and 'Loading next entries…' or (b.page < (data.pages or 1) and 'Next A–Z entries ↓' or 'End of folder')
+        o[#o+1]=H.txt(36,h-34,14,'&HB3B3B3&',label,false)
+        if not b.loading and b.page < (data.pages or 1) then
+            button(w-154,h-43,118,'Next', {act='browse-more'})
+        end
+    end
     H.prect = pr
     if H.popup and pr then H.draw_popup(H.L, pr, o, used, want) end
     H.finish(o, used, want)

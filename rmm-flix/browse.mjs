@@ -175,12 +175,12 @@ export class GatewayBrowser {
     if (!(categories && sort === 'newest' && categories.source !== 'gateway')) all = [...all].sort((a, b) =>
       (sort === 'year' ? (Number(b.isDir) - Number(a.isDir)) || b.year - a.year : sort === 'newest' ? (Number(b.isDir) - Number(a.isDir)) || b.modified - a.modified : 0) ||
       a.title.localeCompare(b.title, undefined, { numeric: true }));
-    // Folder pages are one continuous list; category landing pages retain
-    // bounded pagination when there are many top-level groups.
-    limit = Math.max(1, Math.min(url ? 2000 : 48, Math.floor(Number(limit)) || 24));
-    const pages = url ? 1 : Math.max(1, Math.ceil(all.length / limit));
-    page = url ? 1 : Math.max(1, Math.min(pages, Math.floor(Number(page)) || 1));
-    const entries = (url ? all : all.slice((page - 1) * limit, page * limit)).map(x => ({ ...x, plain: plain || x.plain === true,
+    // Folder results are delivered in virtual-scroll chunks: the UI appends the
+    // next batch on the Next button/near-bottom wheel, without numbered pages.
+    limit = Math.max(1, Math.min(48, Math.floor(Number(limit)) || 24));
+    const pages = Math.max(1, Math.ceil(all.length / limit));
+    page = Math.max(1, Math.min(pages, Math.floor(Number(page)) || 1));
+    const entries = all.slice((page - 1) * limit, page * limit).map(x => ({ ...x, plain: plain || x.plain === true,
       isFile: !x.isDir && !x.isMedia && !x.isSub, presentation: x.isDir ? 'folder' : 'file' }));
     // Inspect only this page, at most four requests at once, never recursively crawl a whole library.
     let next = 0;
@@ -190,9 +190,18 @@ export class GatewayBrowser {
         try {
           const child = await this.directory(item.url);
           item.count = child.filter(entry => visible(entry, item.plain)).length;
-          const video = child.find(x => x.isMedia), picture = child.find(x => x.isImg);
-          if (!item.plain && video && picture && !child.some(x => x.isDir)) {
-            item.presentation = 'poster'; item.picture = picture.url; item.playUrl = video.url;
+          const picture = child.find(x => x.isImg);
+          let video = child.find(x => x.isMedia);
+          if (!item.plain && picture && !video) {
+            const season = child.find(x => x.isDir);
+            if (season) {
+              const episodes = await this.directory(season.url);
+              video = episodes.find(x => x.isMedia);
+              if (video) item.episodes = episodes.filter(x => x.isMedia).map(x => ({title:x.title,url:x.url}));
+            }
+          }
+          if (!item.plain && picture) {
+            item.presentation = 'poster'; item.picture = picture.url; item.playUrl = video?.url || null;
           }
           if (!item.plain && /^(?:season\s*\d+|s\d+)$/i.test(item.title)) {
             item.season = item.title;

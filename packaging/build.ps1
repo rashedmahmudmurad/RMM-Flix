@@ -12,11 +12,11 @@
   Existing artifacts in the output folder are never overwritten or deleted: the
   build stops, unless -ArchiveExisting moves them to out\archive\<time>\ first.
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.5
+  powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 0.1.7
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.1.5",
+    [string]$Version = "0.1.7",
     [switch]$SkipInstaller,
     [string]$Iscc = "",
     [string]$CacheDir = "",
