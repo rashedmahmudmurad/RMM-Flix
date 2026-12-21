@@ -117,8 +117,8 @@ at(12.9, function() dlcheck('downloads-queued-from-ui', function(s) return s.kin
 at(13.1, function() click(920,373) end)
 local position = 0
 at(13.6, function() dlcheck('downloaded-file-playback', function() position = mp.get_property_number('time-pos',0) return position > 0 end) end)
-at(13.8, function() mp.commandv('keypress','j') end)
-at(14.3, function() dlcheck('downloads-J-during-playback', function(s) return s.kind == 'downloads' and mp.get_property_number('time-pos',0) > position end) end)
+at(13.8, function() mp.commandv('keypress','Ctrl+j') end)
+at(14.3, function() dlcheck('downloads-Ctrl-J-during-playback', function(s) return s.kind == 'downloads' and mp.get_property_number('time-pos',0) > position end) end)
 at(16.9, function() dlcheck('playback-continued-with-download', function(s) return s.jobs == 3 and mp.get_property_number('time-pos',0) > 3 end) end)
 at(17.2, function() mp.commandv('quit') end)
 ` : clipboardSmoke ? `

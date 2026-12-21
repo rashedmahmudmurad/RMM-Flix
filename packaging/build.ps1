@@ -158,10 +158,11 @@ try {
 } finally { $z.Dispose() }
 if (-not (Test-Path (J $App "node" "node.exe"))) { throw "node.exe not found in $($F.node)" }
 
-# uosc (unmodified; only its .conf options are set) and thumbfast (unmodified)
+# uosc: one reviewed runtime-resize hook, applied by patch-uosc.ps1. thumbfast is unmodified.
 $ux = J $Work "uosc-extract"
 [IO.Compression.ZipFile]::ExtractToDirectory($F.uosc, $ux)
 Copy-Item (J $ux "scripts" "uosc") (J $App "config" "scripts") -Recurse
+& (J $Pkg "patch-uosc.ps1") -MainLua (J $App "config" "scripts" "uosc" "main.lua")
 if (Test-Path (J $ux "fonts")) { Copy-Item (J $ux "fonts") (J $App "config") -Recurse }
 Get-ChildItem (J $App "config" "scripts" "uosc" "bin") -Filter "ziggy-*" | Where-Object { $_.Name -ne "ziggy-windows.exe" } | Remove-Item -Force
 $hits = 0
@@ -174,11 +175,13 @@ $lines = foreach ($l in [IO.File]::ReadAllLines($F.uoscconf, [Text.Encoding]::UT
 if ($hits -ne 3) { throw "uosc.conf layout changed ($hits overrides applied); review the overrides" }
 [IO.File]::WriteAllLines((J $App "config" "script-opts" "uosc.conf"), [string[]]$lines, (New-Object Text.UTF8Encoding $false))
 Copy-Item $F.thumbfast (J $App "config" "scripts" "thumbfast.lua")
+Copy-Item (J $Pkg "config" "thumbfast.conf") (J $App "config" "script-opts" "thumbfast.conf")
 Copy-Item (J $Pkg "config" "mpv.conf"), (J $Pkg "config" "input.conf") (J $App "config")
 
 # RMM Flix player script and helper workers
 Copy-Item (J $Src "scripts" "dhakaflix.lua") (J $App "rmm-flix" "scripts")
 Copy-Item (J $Src "scripts" "ui_pixels.lua") (J $App "rmm-flix" "scripts")
+Copy-Item (J $Src "scripts" "player_ui.lua") (J $App "rmm-flix" "scripts")
 Copy-Item (J $Src "scripts" "bridge.ps1") (J $App "rmm-flix" "scripts")
 Copy-Item (J $Src "scripts" "download-folder.ps1") (J $App "rmm-flix" "scripts")
 foreach ($f in "dfx_paths.mjs", "poster_pick.mjs", "browse.mjs", "clipboard.mjs", "pixel_raster.mjs", "home_builder.mjs", "indexer_tsv.mjs", "tmdb_worker.mjs", "downloads.mjs", "img2bgra.cs") {
@@ -286,6 +289,7 @@ if ($launcherExit -ne 0) { throw "launcher build failed" }
 Write-Host "[4/7] licences and documentation"
 Copy-Item (J $Pkg "licenses" "*") (J $Stage "licenses")
 Copy-Item (J $Pkg "THIRD_PARTY_NOTICES.md") (J $Stage "THIRD_PARTY_NOTICES.txt")
+Copy-Item (J $Pkg "patch-uosc.ps1") (J $Stage "patch-uosc.ps1")
 # README.txt is the user guide without its screenshot lines: docs\images is not packaged, so each standalone
 # Markdown image line (and the blank line after it) is dropped. Captions and all other text are kept byte for byte.
 $GuideSrc   = J $Root "docs" "USER_GUIDE.md"

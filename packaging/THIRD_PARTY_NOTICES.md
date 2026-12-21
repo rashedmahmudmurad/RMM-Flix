@@ -37,7 +37,11 @@ licence texts are in the `licenses` folder next to this file.
 - Files: `app\config\scripts\uosc\`, `app\config\fonts\`
 - Version 5.12.0, https://github.com/tomasklaen/uosc
 - Licence: LGPL-2.1 (`licenses\uosc-LICENSE.LGPL.txt`)
-- Unmodified. Only options in `app\config\script-opts\uosc.conf` are changed
+- Modified by RMM Flix on 2026-12-20: the runtime options callback also invokes
+  `update_display_dimensions()` so height/DPI scale changes take effect immediately.
+  The complete change is in [patch-uosc.ps1](patch-uosc.ps1); the installed Lua
+  source includes the change and its dated comment. User-facing options are set
+  by the RMM Flix playback script and `app\config\script-opts\uosc.conf`
   (`autohide=yes`, `controls=`). The macOS and Linux helper binaries are omitted.
 - `app\config\scripts\uosc\bin\ziggy-windows.exe` is uosc's own helper (Go). Its
   Go dependencies compiled into the binary (from its embedded module list, go1.23.1) are:

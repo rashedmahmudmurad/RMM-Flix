@@ -1122,6 +1122,60 @@ namespace RMMFlix
         }
     }
 
+    // Only the player's own normal-window bounds are persisted. Never store a fullscreen rectangle.
+    sealed class PlayerWindow
+    {
+        [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+        readonly string file = Path.Combine(Paths.Data, "player-window.json");
+        bool restored;
+        Rect last;
+        public void Poll(Process player)
+        {
+            try
+            {
+                player.Refresh();
+                IntPtr h = player.MainWindowHandle;
+                if (h == IntPtr.Zero || IsIconic(h) || IsZoomed(h)) return;
+                Rect r;
+                if (!GetWindowRect(h, out r)) return;
+                Rectangle screen = Screen.FromHandle(h).Bounds;
+                // mpv fullscreen is a borderless normal window, not WS_MAXIMIZE.
+                if (Math.Abs(r.Left-screen.Left)<3 && Math.Abs(r.Top-screen.Top)<3 &&
+                    Math.Abs(r.Right-screen.Right)<3 && Math.Abs(r.Bottom-screen.Bottom)<3) return;
+                if (!restored)
+                {
+                    restored = true;
+                    if (File.Exists(file))
+                    {
+                        int[] a = new JavaScriptSerializer().Deserialize<int[]>(File.ReadAllText(file));
+                        if (a != null && a.Length == 4 && a[2] >= 640 && a[2] <= 16384 && a[3] >= 360 && a[3] <= 16384)
+                        {
+                            Rectangle saved = new Rectangle(a[0], a[1], a[2], a[3]);
+                            foreach (Screen s in Screen.AllScreens)
+                            {
+                                Rectangle visible = Rectangle.Intersect(saved, s.WorkingArea);
+                                if (visible.Width >= 160 && visible.Height >= 80)
+                                {
+                                    SetWindowPos(h, IntPtr.Zero, a[0], a[1], a[2], a[3], 0x0014); // no activate / no z-order
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (r.Right-r.Left < 640 || r.Bottom-r.Top < 360) return;
+                if (r.Left==last.Left && r.Top==last.Top && r.Right==last.Right && r.Bottom==last.Bottom) return;
+                last = r;
+                File.WriteAllText(file, new JavaScriptSerializer().Serialize(new[] {r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top}), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Write("launcher.log", "window bounds: " + ex.Message); }
+        }
+    }
+
     static class Job
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -1314,6 +1368,7 @@ namespace RMMFlix
                 Path.Combine(dfDir, "scripts", "download-folder.ps1"), Path.Combine(dfDir, "browse.mjs"),
                 Path.Combine(dfDir, "clipboard.mjs"),
                 Path.Combine(dfDir, "pixel_raster.mjs"), Path.Combine(dfDir, "scripts", "ui_pixels.lua"),
+                Path.Combine(dfDir, "scripts", "player_ui.lua"),
                 Path.Combine(dfDir, "tmdb_worker.mjs"), Path.Combine(dfDir, "downloads.mjs"),
                 Path.Combine(confDir, "mpv.conf"), Path.Combine(confDir, "scripts", "uosc", "main.lua")
             };
@@ -1383,6 +1438,7 @@ namespace RMMFlix
             args.Append(' ').Append(Q("--watch-later-dir=" + Path.Combine(Paths.Data, "watch_later")));
             args.Append(' ').Append(Q("--demuxer-cache-dir=" + Path.Combine(Paths.Data, "mpv_cache")));
             args.Append(" --load-scripts=no");
+            args.Append(' ').Append(Q("--script-opt=thumbfast-mpv_path=" + mpvExe));
             args.Append(' ').Append(Q("--script=" + Path.Combine(confDir, "scripts", "uosc")));
             args.Append(' ').Append(Q("--script=" + Path.Combine(confDir, "scripts", "thumbfast.lua")));
             args.Append(' ').Append(Q("--script=" + Path.Combine(dfDir, "scripts", "dhakaflix.lua")));
@@ -1397,7 +1453,8 @@ namespace RMMFlix
                 using (Process mpv = Process.Start(psi))
                 {
                     Log.Write("launcher.log", "mpv pid " + mpv.Id);
-                    mpv.WaitForExit();
+                    PlayerWindow window = new PlayerWindow();
+                    while (!mpv.WaitForExit(500)) window.Poll(mpv);
                     code = mpv.ExitCode;
                 }
             }

@@ -754,29 +754,20 @@ local function request_visible_posters(force)
 end
 
 -- ---------- playback title bar ----------
--- Restored window: a solid bar stays at the top while media plays and the video is fitted
--- below it with video-margin-ratio-top (the window itself is never resized).
--- Maximized/fullscreen: the bar is hidden and revealed while the cursor is at the top edge.
+-- Native-pixel title/Back overlay: reveal on movement, hide after three seconds.
+-- The video always uses the full viewport; no permanent margin is reserved.
 local TB_H = 40
-local TB_BACK = { 8, 6, 116, 34 }
+local TB_BACK = { 8, 6, 170, 34 }
 local tb = { title = "", shown = false, hide_timer = nil }
 local render_playback_bar
 
-local function tb_autohide()
-    return mp.get_property_bool("window-maximized", false) or mp.get_property_bool("fullscreen", false)
-end
-
 local function tb_visible()
     if active then return false end
-    return (not tb_autohide()) or tb.shown
+    return tb.shown
 end
 
 local function tb_set_margin()
     local m = 0
-    if not active and not tb_autohide() then
-        local _, oh = get_osd_size()
-        m = math.floor(TB_H / math.max(200, oh) * 10000 + 0.5) / 10000
-    end
     local cur = mp.get_property_number("video-margin-ratio-top", 0) or 0
     if math.abs(cur - m) > 0.00005 then mp.set_property_number("video-margin-ratio-top", m) end
 end
@@ -797,6 +788,7 @@ local function tb_hide_later(delay)
 end
 
 render_playback_bar = function()
+    mp.set_property_bool('user-data/rmm/player-title-visible', not active and tb_visible())
     tb_set_margin()
     if active or not tb_visible() then
         playback_overlay:remove()
@@ -817,7 +809,7 @@ render_playback_bar = function()
         ass_rect(0, 0, osd_w, TB_H, "&H120D10&", "&H00&"),
         ass_rect(0, TB_H - 1, osd_w, TB_H, "&H2C2228&", "&H00&"),
         H.rrect(TB_BACK[1], TB_BACK[2], TB_BACK[3], TB_BACK[4], 9, hovering_back_btn and "&H3C2E36&" or "&H261C22&", "00"),
-        H.f("{#an5#pos(%d,%d)#fs14#b1#bord0#shad0#c&HFFFFFF&}← Library", math.floor((TB_BACK[1] + TB_BACK[3]) / 2), mid),
+        H.f("{#an5#pos(%d,%d)#fs16#b1#bord0#shad0#c&HFFFFFF&}< Back to library", math.floor((TB_BACK[1] + TB_BACK[3]) / 2), mid),
         H.f("{#an4#pos(%d,%d)#fs16#b1#bord0#shad0#c&H1414E5&}%s {#c&HF5F0F0&}Player", lx, mid, BRAND),
         ass_rect(sx, 11, sx + 1, TB_H - 11, "&H4A3C44&", "&H00&"),
         H.f("{#an4#pos(%d,%d)#fs16#b1#bord0#shad0#c&HF2ECEE&}%s", tx, mid, (ass_escape(truncate(title, max_chars)))),
@@ -1468,6 +1460,7 @@ SK.on_ready = function()
 end
 
 local function sync_uosc()
+    if H.player_bind then H.player_bind() end
     if active then
         mp.commandv("script-message-to", "uosc", "disable-elements", "dhakaflix", "idle_indicator,buffering_indicator,pause_indicator,timeline,controls,top_bar,volume,audio_indicator")
     else
@@ -1716,6 +1709,8 @@ function H.record_progress()
     w.title, w.folder, w.server = cur.title or w.title, cur.folder or w.folder, cur.server or w.server
     w.pos, w.dur, w.at = math.floor(pos), math.floor(dur), os.time()
     H.save_watch()
+    H.player_saved_pos = pos
+    H.player_saved_url = cur.url
 end
 
 -- Release parsing shared by search grouping (same rules as home_builder.mjs)
@@ -5028,7 +5023,7 @@ local function handle_mouse_click(mx, my, keyboard)
     if not active then
         if H.in_rect(mx, my, TB_BACK) then
             H.debug_hit('playback-back')
-            return_to_browse_from_playback()
+            if H.pixel_test or not H.player_back then return_to_browse_from_playback() else H.player_back() end
         end
         return
     end
@@ -5981,13 +5976,13 @@ function update_keybindings()
             mp.commandv("add", "volume", tostring(v))
             mp.commandv("script-message-to", "uosc", "flash-elements", "volume")
         end
-        PB("LEFT", "df-play-left", function() seek_by(-5) end)
-        PB("RIGHT", "df-play-right", function() seek_by(5) end)
+        PB("LEFT", "df-play-left", function() seek_by(-10) end)
+        PB("RIGHT", "df-play-right", function() seek_by(10) end)
         PB("Shift+LEFT", "df-play-sleft", function() seek_by(-30) end)
         PB("Shift+RIGHT", "df-play-sright", function() seek_by(30) end)
         PB("UP", "df-play-up", function() vol_by(5) end)
         PB("DOWN", "df-play-down", function() vol_by(-5) end)
-        PB('j', 'df-play-downloads', function()
+        PB('Ctrl+j', 'df-play-downloads', function()
             active = true sync_uosc() update_keybindings() H.action_open('downloads') render()
         end)
         -- series: next / previous queued episode of the same season; Home starts the video over
@@ -5995,6 +5990,7 @@ function update_keybindings()
         H.bind_ui(mp.add_forced_key_binding, "P", "df-play-prev", function() H.series_step(-1) end)
         H.bind_ui(mp.add_forced_key_binding, "HOME", "df-play-home", function() mp.commandv("seek", "0", "absolute+exact") end)
     end
+    if H.player_bind then H.player_bind() end
 end
 
 mp.observe_property("mouse-pos", "native", function(_, pos)
@@ -6002,18 +5998,13 @@ mp.observe_property("mouse-pos", "native", function(_, pos)
     if active and pos and view_mode == "home" then H.mouse(pos) return end
     if active and pos and view_mode == "browse" and grid_mode then H.mouse(pos) return end
     if active or not pos then return end
-    -- maximized/fullscreen: reveal the title bar at the top edge, hide it shortly after leaving
-    if tb_autohide() and pos.x and pos.y then
-        local want = pos.hover ~= false and (pos.y <= 6 or (tb.shown and pos.y <= TB_H))
-        if want then
-            tb_kill_timer()
-            if not tb.shown then
-                tb.shown = true
-                render_playback_bar()
-            end
-        elseif tb.shown then
-            tb_hide_later(0.8)
-        end
+    -- Reveal on any actual movement, not just at the top edge. Never reserve video space.
+    if pos.hover ~= false and pos.x and pos.y and (pos.x ~= last_mouse_x or pos.y ~= last_mouse_y) then
+        tb_kill_timer()
+        tb.shown = true
+        render_playback_bar()
+        tb_hide_later(3)
+        if H.player_reveal then H.player_reveal() end
     end
     local over_back = tb_visible() and pos.x ~= nil and pos.y ~= nil and H.in_rect(pos.x, pos.y, TB_BACK)
     if over_back ~= hovering_back_btn then
@@ -6711,6 +6702,10 @@ mp.add_timeout(0.5, function()
         if not data.error and data.groups then H.categories = data if active then render() end end
     end)
 end)
+dofile(script_dir .. '/player_ui.lua')(H, mp, {
+    library=function() return active end,
+    back=function() return_to_browse_from_playback() end,
+}, BOOKMARK_DIR)
 H.go_home()
 mp.add_timeout(0.15, sync_uosc)
 
